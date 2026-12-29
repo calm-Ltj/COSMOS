@@ -10,6 +10,9 @@ varying vec3 world, local, sun;
 varying float shade;
 void main(){
  float id=float(gl_InstanceID);
+ #ifdef NEIGHBOURS
+ id+=1.;
+ #endif
  float phase=fract((id+1.)*.618033989);
  shade=.58+.52*fract(phase*32.7);
  float a=time*(.057+phase*.24);
@@ -21,8 +24,25 @@ void main(){
  local=dir;
  vec3 p=dir*(.97+.12*displacement);
  #ifdef DETAIL
- float crater=length(dir-normalize(vec3(.3,.51,.83)));
- p*=1.-.17*(1.-smoothstep(.07,.36,crater))+.046*exp(-48.*abs(crater-.34));
+ // A few resolved basins break the silhouette. Vary their locations
+ // with the instance so the smaller bodies aren't replicas.
+ for(int i=0;i<6;i++){
+  float seed=phase*15.+float(i)*2.4;
+  vec3 centre=normalize(vec3(sin(seed+.35),cos(seed*1.7+.86),cos(seed)));
+  float radius=.16+.19*fract(seed*.73+.87);
+  #ifdef HERO
+  if(i==0){centre=normalize(vec3(-.54,-.58,.60));radius=.29;}
+  if(i==1){centre=normalize(vec3(-.88,-.44,.18));radius=.15;}
+  if(i==2){centre=normalize(vec3(-.36,-.20,.91));radius=.12;}
+  #endif
+  float crater=length(dir-centre)/radius;
+  p*=1.+radius*(.096*exp(-10.*abs(crater-.92))-.5*(1.-smoothstep(.12,1.,crater)));
+ }
+ #ifdef NUCLEUS
+ p.x*=1.56;
+ p.yz*=.68+.55*smoothstep(.02,.62,abs(p.x));
+ p.y+=.13*sin(3.*p.x);
+ #endif
  p.yz=mat2(cos(a*.57),sin(a*.57),-sin(a*.57),cos(a*.57))*p.yz;
  #endif
  p.xz=spin*p.xz;
@@ -70,22 +90,32 @@ void main(){
  vec3 eye=normalize(cameraPosition-world);
  float value=1.;
  #ifdef DETAIL
- float grain=.54*noise3d(local*12.)+.29*noise3d(local*36.)+.17*noise3d(local*134.);
- value=.24+1.23*grain+.19*noise3d(local*278.);
- n=normalize(n+vec3(noise3d(local*64.),noise3d(local*120.),grain)*.33-.16);
+ vec3 q=local+shade*3.7;
+ float rough=noise3d(q*11.);
+ float dust=noise3d(q*55.+rough);
+ float ridges=abs(.5-noise3d(q*25.+rough*.8));
+ float grain=noise3d(q*157.);
+ float h=.56*rough+.19*dust-.49*ridges;
+ // Perturb each facet in its own tangent plane for pitted regolith.
+ vec3 dx=dFdx(world),dy=dFdy(world);
+ vec3 slope=cross(dy,n)*dFdx(h)+cross(n,dx)*dFdy(h);
+ n=normalize(n-.014*slope/max(1.e-8,length(cross(dx,dy))));
+ value=.25+.94*h+.40*grain;
+ #elif defined(DRIFT)
+ value=.37+.68*noise3d(local*9.+shade)+.29*noise3d(local*37.);
  #endif
  float lambert=max(0.,dot(n,sun));
  float edge=1.-max(0.,dot(n,eye));
- vec3 col=vec3(.92,.8,.67)*pow(lambert,.78);
- col+=vec3(.07,.105,.16)*(.5+max(0.,n.z));
- col+=vec3(.43,.64,.94)*pow(edge,3.)*max(0.,n.x);
+ vec3 col=vec3(.87,.79,.7)*pow(lambert,.78);
+ col+=vec3(.034,.047,.079)*(.42+max(0.,n.z));
+ col+=vec3(.12,.19,.28)*pow(edge,3.)*max(0.,n.x);
  #ifdef ORBIT
  col+=vec3(.22,.23,.25);
  #endif
  col*=mix(vec3(.72,.8,.95),vec3(1.,.83,.69),smoothstep(.57,1.09,shade));
  gl_FragColor=vec4(col*value*shade,1.);
 }`;
-type RockMode = "outer" | "detail" | "comet" | "orbit";
+type RockMode = "outer" | "detail" | "hero" | "comet" | "orbit";
 function Rocks({
   sim,
   count,
@@ -99,12 +129,13 @@ function Rocks({
   const mat = useRef<T.ShaderMaterial>(null!);
   const orbit = mode === "orbit",
     nucleus = mode === "comet",
-    detail = nucleus || mode === "detail";
+    hero = mode === "hero",
+    detail = nucleus || hero || mode === "detail";
   useFrame(() => {
     mat.current.uniforms.time.value = sim.t;
   });
   useLayoutEffect(() => {
-    const rnd = sequence(detail ? 89 : 207);
+    const rnd = sequence(hero ? 89 : detail ? 113 : 207);
     const obj = new T.Object3D();
     for (let i = 0; i < count; i++) {
       let radius;
@@ -124,7 +155,7 @@ function Rocks({
         const x = (rnd() - 0.5) * 9;
         obj.position.set(x, (rnd() + rnd() - 1) * 1.5, -1.5 + rnd() * 3.5);
         radius = detail ? 0.05 + 0.12 * rnd() : 0.006 + 0.043 * rnd() ** 3;
-        if (detail && i === 0) {
+        if (hero) {
           obj.position.set(-0.3, 0.04, 0.26);
           radius = 0.52;
         }
@@ -138,12 +169,17 @@ function Rocks({
     }
     mesh.current.instanceMatrix.needsUpdate = true;
     mesh.current.computeBoundingSphere();
-  }, [count, mode, detail, orbit, nucleus]);
+  }, [count, hero, detail, orbit, nucleus]);
+  const subdivisions = {
+    hero: sim.low ? 40 : 72,
+    comet: 32,
+    detail: sim.low ? 5 : 8,
+    orbit: 0,
+    outer: 1,
+  };
   return (
     <instancedMesh args={[undefined, undefined, count]} ref={mesh}>
-      <icosahedronGeometry
-        args={[1, nucleus ? 14 : detail ? (sim.low ? 5 : 12) : 0]}
-      />
+      <icosahedronGeometry args={[1, subdivisions[mode]]} />
       <shaderMaterial
         ref={mat}
         uniforms={{ time: { value: sim.t } }}
@@ -151,10 +187,12 @@ function Rocks({
           orbit
             ? { ORBIT: 1 }
             : nucleus
-              ? { DETAIL: 1 }
-              : detail
-                ? { DETAIL: 1, DRIFT: 1 }
-                : { DRIFT: 1 }
+              ? { DETAIL: 1, NUCLEUS: 1 }
+              : hero
+                ? { DETAIL: 1, HERO: 1 }
+                : detail
+                  ? { DETAIL: 1, DRIFT: 1, NEIGHBOURS: 1 }
+                  : { DRIFT: 1 }
         }
         vertexShader={rockVertex}
         fragmentShader={rockFragment}
@@ -186,7 +224,8 @@ export function Asteroids({ sim }: { sim: Sim }) {
           mode="outer"
           count={[570, 900, 1650, 2250][sim.quality]}
         />
-        <Rocks sim={sim} mode="detail" count={[24, 35, 48, 66][sim.quality]} />
+        <Rocks sim={sim} mode="detail" count={[23, 34, 47, 65][sim.quality]} />
+        <Rocks sim={sim} mode="hero" count={1} />
       </group>
     </group>
   );
@@ -198,16 +237,17 @@ function trail(density: number) {
  float speed=mix(.115,.22,ion);
  float age=fract(s.x+speed*time);
  float a=s.y*TAU;
- float strand=cos(41.*s.z);
+ float lane=floor(s.z*48.);
+ float strand=cos(2.4*lane);
  float len=age*mix(3.6,4.7,ion);
- float radius=mix(.023+.64*age,.021+.13*age,ion)*fract(s.z*71.);
+ float radius=mix(.023+.59*age,.014+.07*age,ion)*fract(s.z*71.);
  p=vec3(len,radius*sin(a),radius*cos(a));
- p.y+=mix(-1.55*age*age,age*(.115*strand+.055*sin(34.*age-time*2.12)),ion);
+ p.y+=mix(-1.55*age*age+.21*age*strand,age*(.145*strand+.038*sin(22.*age-time*1.15+strand)),ion);
  p.z+=.11*age*strand;
  vec3 col=mix(vec3(.99,.8,.53),vec3(.14,.48,1.),ion);
  col=mix(col,vec3(.23,1.,.94),exp(-age*14.));
- diameter=(.048+.091*age)*${Math.sqrt(30000 / density).toFixed(4)};
- tint=vec4(col,(.062+.016*strand)*(1.-smoothstep(.01,1.,age))*(.9-.57*age));
+ diameter=(.041+.075*age)*${Math.sqrt(30000 / density).toFixed(4)};
+ tint=vec4(col,(.087+.035*strand)*(1.-smoothstep(.01,1.,age))*(.9-.57*age));
  `;
 }
 

@@ -428,6 +428,35 @@ aside.glass {
 .identity .eyebrow {
   letter-spacing: 0.24em;
 }
+.comparison-view [role="group"] {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  padding: 3px;
+  background: #05091296;
+  border: 1px solid #ebd4aa36;
+  border-radius: 12px;
+}
+.comparison-view button {
+  min-height: 44px;
+  font-size: 14px;
+  color: #ccd5e5;
+  border-radius: 9px;
+}
+.comparison-view button:hover {
+  background: #fff1;
+}
+.comparison-view button[aria-pressed="true"] {
+  color: #ffe3b4;
+  background: #e4b36b24;
+  box-shadow: inset 0 0 0 1px #fbd3995c;
+  font-weight: 600;
+}
+.facts .comparison-view p {
+  color: #c7d1e0;
+  font-size: 14px;
+  line-height: 1.65;
+  margin: 10px 2px;
+}
 .entry:hover {
   background: linear-gradient(90deg, transparent, #dfbf8819, transparent);
 }

@@ -118,7 +118,8 @@ function App() {
     }
     if (!sim.tour) wasPlaying.current = sim.playing;
     const id = chapters[i][0];
-    if (id === "jupiter") sim.jupiterStart = sim.t;
+    sim.study = false;
+    sim.focusStart = sim.t;
     sim.tour = true;
     sim.playing = true;
     sim.holdCamera = false;
@@ -137,6 +138,7 @@ function App() {
     render();
   }
   function replay() {
+    sim.study = false;
     setHint(false);
     wasPlaying.current = sim.playing;
     sim.intro = true;
@@ -214,7 +216,8 @@ function App() {
     sim.jets = sim.winds = false;
     sim.later = false;
     sim.cloudOffset = 0;
-    if (id === "jupiter") sim.jupiterStart = sim.t;
+    sim.study = false;
+    sim.focusStart = sim.t;
     sim.clean = false;
     sim.preset = 0;
     setViews(false);
