@@ -1,0 +1,26 @@
+COSMOS 3.0 · 深空观测图像及天体资料
+
+猎户座星云 M42 / orion.webp
+NASA, ESA, Hubble Space Telescope Orion Treasury Project Team, Massimo Robberto (STScI, ESA)
+https://science.nasa.gov/asset/hubble/orion-nebula-3/
+https://assets.science.nasa.gov/dynamicimage/assets/science/missions/hubble/nebulae/emission/STScI-01EVT1JXFVNW9X54XA378CCK1P.png?w=2048&fit=clip
+
+蟹状星云 M1 / crab.webp
+NASA, ESA, J. Hester and A. Loll (Arizona State University)
+https://science.nasa.gov/mission/hubble/science/explore-the-night-sky/hubble-messier-catalog/messier-1/
+https://science.nasa.gov/wp-content/uploads/2023/04/crab-nebula-mosaic-jpg.webp?w=2048
+
+以上哈勃观测图已转码为 WebP 用于本地教学展示。空间深度、亮度、粒子运动、引力透镜和天体磁场均为艺术模拟。NASA 和 ESA 未参与本项目或为其背书。
+https://www.nasa.gov/nasa-brand-center/images-and-media/
+https://esahubble.org/copyright/
+
+科学资料参考
+https://science.nasa.gov/universe/black-holes/types/
+https://science.nasa.gov/universe/glossary/
+https://science.nasa.gov/mercury/facts/
+https://science.nasa.gov/venus/facts/
+https://science.nasa.gov/mars/facts/
+https://science.nasa.gov/uranus/facts/
+https://science.nasa.gov/neptune/facts/
+https://science.nasa.gov/solar-system/asteroids/facts/
+https://science.nasa.gov/solar-system/comets/facts/
