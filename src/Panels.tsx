@@ -181,6 +181,57 @@ const questions: Record<string, string> = {
   orion: "是谁照亮了这片星云？",
   crab: "星云里的蓝光从哪里来？",
 };
+// Compare the same view at the current instant without starting playback.
+const observations: Record<string, [string, string, string, string]> = {
+  mercury: [
+    "常规光照",
+    "低角度光照",
+    "沿晨昏线找环形坑，比较坑壁两侧的明暗。",
+    "水星的坑缘挡住低斜的阳光，坑底的阴影随之拉长。",
+  ],
+  moon: [
+    "常规光照",
+    "低角度光照",
+    "先找暗色的月海，再看看周围的高地。",
+    "月海相对平坦。低角度光照下，附近高地密集的撞击坑更容易辨认。",
+  ],
+  mars: [
+    "常规光照",
+    "低角度光照",
+    "沿赤道附近的深色长痕寻找水手谷。",
+    "斜射的光照亮一侧谷壁，另一侧落入阴影。地形起伏已放大。",
+  ],
+  saturn: [
+    "低角度日照",
+    "高角度日照",
+    "找出明亮的 B 环与外侧 A 环之间的暗带，也就是卡西尼环缝。",
+    "光线从更高处照来。观察环影在云层上移向哪里，再找土星落在光环上的影子。",
+  ],
+  venus: [
+    "增强云纹",
+    "近似自然色",
+    "云纹经过增强，便于追踪随风流动的硫酸云。",
+    "可见光下金星近乎乳白，云层的明暗差别很小。",
+  ],
+  uranus: [
+    "增强云纹",
+    "近似自然色",
+    "沿细环的垂直方向看，寻找浅色极冠和边缘的窄云带。",
+    "淡蓝绿色来自大气对阳光的吸收和散射。极区云雾让一端显得更白。",
+  ],
+  neptune: [
+    "增强云纹",
+    "近似自然色",
+    "寻找暗斑边的亮云。这里重现的是历史风暴形态，暗斑会形成，也会消散。",
+    "肉眼所见的海王星更接近天王星的蓝绿色，暗斑和云带也更难分辨。",
+  ],
+  sun: [
+    "活动结构",
+    "白光光球",
+    "日缘外的弧形结构是日珥。这里把不同层次的活动合在一幅示意图中。",
+    "黑子比周围光球温度低，显得暗。放大后可比较黑子中央的本影和外侧较亮的半影。",
+  ],
+};
 export function Detail({
   b,
   choose,
@@ -210,6 +261,7 @@ export function Detail({
   const cycle = (step: number) =>
     choose(family[(current + family.length + step) % family.length].id);
   const jupiter = b.id === "jupiter";
+  const observation = observations[b.id];
   const info = (
     <>
       {jupiter && <p>{b.intro}</p>}
@@ -439,6 +491,25 @@ export function Detail({
       ) : (
         <section className="facts">
           <p>{b.intro}</p>
+          {observation && (
+            <div className="comparison-view">
+              <div role="group" aria-label={b.name + "观测对照"}>
+                {observation.slice(0, 2).map((name, index) => (
+                  <button
+                    key={name}
+                    aria-pressed={sim.study === !!index}
+                    onClick={() => {
+                      sim.study = !!index;
+                      refresh();
+                    }}
+                  >
+                    {name}
+                  </button>
+                ))}
+              </div>
+              <p aria-live="polite">{observation[sim.study ? 3 : 2]}</p>
+            </div>
+          )}
           {b.kind === "星系" && (
             <button
               className="observe"

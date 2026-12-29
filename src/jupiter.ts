@@ -8,7 +8,7 @@ export const stormV = 1 - 1125 / 1800;
 export const initialSpin = (0.25 - stormU) * 2 * Math.PI - 0.36;
 export const tilt = new Euler(0.87, 0, 0.07);
 export function spin(sim: Sim) {
-  return initialSpin + (sim.t - sim.jupiterStart) * 0.003;
+  return initialSpin + (sim.t - sim.focusStart) * 0.003;
 }
 export function stormNormal(out: Vector3) {
   return out.setFromSphericalCoords(

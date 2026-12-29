@@ -236,12 +236,18 @@ function Universe({ sim, select, advance, refresh, collapsed }: Props) {
       : focus
         ? r *
           (sim.selected === "saturn"
-            ? 13.2
-            : jupiter
-              ? 6.55
-              : film
-                ? 8.6
-                : 6.9) *
+            ? mobile
+              ? 12.6
+              : 12.1
+            : sim.selected === "uranus"
+              ? mobile
+                ? 10.4
+                : 9.55
+              : jupiter
+                ? 6.55
+                : film
+                  ? 8.6
+                  : 6.9) *
           Math.max(1, (h / w) * (mobile ? 0.85 : 1.34))
         : d0 * (sim.selected && !film ? 1.29 : 1);
     const end =
@@ -258,9 +264,11 @@ function Universe({ sim, select, advance, refresh, collapsed }: Props) {
         sim.clean || film
           ? 0
           : sim.selected && !mobile
-            ? jupiter
-              ? Math.min(222, w * 0.196)
-              : Math.min(224, Math.max(156, w * 0.165))
+            ? sim.selected === "saturn"
+              ? Math.min(184, w * 0.15)
+              : jupiter
+                ? Math.min(222, w * 0.196)
+                : Math.min(224, Math.max(156, w * 0.165))
             : !sim.selected
               ? overviewX
               : 0,
@@ -288,7 +296,9 @@ function Universe({ sim, select, advance, refresh, collapsed }: Props) {
       0,
       sim.variant === 1
         ? -0.32
-        : mobile && !jupiter
+        : mobile &&
+            !jupiter &&
+            (!focus || sim.intro || sim.selected === "earth")
           ? 0.66
           : sim.solar
             ? 0.245
@@ -560,6 +570,7 @@ export default function Scene({
   }, []);
   return (
     <Canvas
+      aria-label="三维星空。拖动旋转，滚轮或双指缩放，通过天体图鉴选择观测对象。"
       frameloop={hidden ? "never" : "always"}
       dpr={[1, [1, 1.25, 1.6, 2][sim.quality]]}
       camera={{

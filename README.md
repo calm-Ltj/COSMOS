@@ -35,7 +35,7 @@ COSMOS 将实时三维渲染、天体资料与引导式观察结合在同一个�
 
 ### 近距离观察
 
-选中天体后进入独立观察视角，边旋转、缩放，边阅读介绍、参数、科普问答和相关天体。木星提供大红斑近景与喷流方向演示。
+选中天体后可以旋转、缩放，边观察边阅读资料。暂停后切换光照角度，对比月球和水星的环形坑、火星的水手谷或土星环的投影。金星、天王星和海王星可切换增强云纹与近似自然色。太阳提供活动结构与白光光球对照，木星提供大红斑近景与喷流方向演示。
 
 ![地球观察与科普资料](docs/images/cosmos-earth.jpg)
 
@@ -142,6 +142,8 @@ npm run preview
 │   ├── observatory.css   # 天文馆视觉主题与响应式布局
 │   ├── Scene.tsx         # 三维场景与相机控制
 │   ├── Globe.tsx         # 球状天体表面渲染
+│   ├── planets.ts        # 地形明暗、大气与行星环
+│   ├── stars.ts          # 光球、黑子和日珥
 │   ├── Galaxy.tsx        # 星系与背景星空
 │   ├── catalog.ts        # 天体资料
 │   ├── sim.ts            # 演示状态、偏好与轨道参数
@@ -169,7 +171,7 @@ npm test
 ```powershell
 npm.cmd run build
 $env:PRODUCTION = '1'
-node --test --test-concurrency=1 tests/atlas.test.mjs tests/explorer.test.mjs tests/jupiter.test.mjs
+node --test --test-concurrency=1 tests/atlas.test.mjs tests/explorer.test.mjs tests/jupiter.test.mjs tests/surfaces.test.mjs
 ```
 
 ### 更新图鉴影像

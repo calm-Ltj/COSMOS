@@ -2,10 +2,11 @@
 // Snapshot only the UI previews. The textures and scene source stay untouched.
 import { chromium } from "playwright-core";
 import { preview } from "vite";
-import { readdir, writeFile } from "node:fs/promises";
+import { mkdir, readdir, writeFile } from "node:fs/promises";
 import sharp from "sharp";
 
 const folder = new URL("../public/exhibits/", import.meta.url);
+await mkdir(new URL("lighting/", folder), { recursive: true });
 const files = (await readdir(folder)).filter((name) => name.endsWith(".jpg"));
 const targets = process.argv.slice(2);
 const selection = targets.length ? targets.map((id) => id + ".jpg") : files;
@@ -20,10 +21,27 @@ try {
     args: ["--enable-unsafe-swiftshader"],
   });
   const page = await browser.newPage({
-    viewport: { width: 900, height: 560 },
+    viewport: { width: 1060, height: 560 },
     reducedMotion: "reduce",
   });
-  const clip = { x: 190, y: 70, width: 520, height: 420 };
+  await page.addInitScript(() =>
+    localStorage.setItem("cosmos.v3.quality", "2"),
+  );
+  const clip = { x: 230, y: 38, width: 600, height: 484 };
+  async function capture(file) {
+    let previous;
+    for (let i = 0; i < 20; i++) {
+      await page.waitForTimeout(350);
+      const image = await page.screenshot({ type: "jpeg", quality: 91, clip });
+      if (previous?.equals(image) && (await sharp(image).stats()).entropy > 1) {
+        await writeFile(new URL(file, folder), image);
+        console.log(file);
+        return;
+      }
+      previous = image;
+    }
+    throw new Error("Preview did not settle for " + file);
+  }
   for (const file of selection) {
     const id = file.slice(0, -4);
     await page.goto(server.resolvedUrls.local[0] + "?body=" + id);
@@ -31,20 +49,15 @@ try {
     await page.keyboard.press("h");
     await page.locator(".restore").waitFor();
     await page.locator(".loading").waitFor({ state: "hidden" });
-    let previous,
-      stable = false;
-    for (let i = 0; i < 20; i++) {
-      await page.waitForTimeout(350);
-      const image = await page.screenshot({ type: "jpeg", quality: 91, clip });
-      if (previous?.equals(image) && (await sharp(image).stats()).entropy > 1) {
-        await writeFile(new URL(file, folder), image);
-        stable = true;
-        console.log(id);
-        break;
-      }
-      previous = image;
+    await capture(file);
+    // The WebGL-free atlas compares the same two lighting conditions.
+    if (["mercury", "moon", "saturn", "sun"].includes(id)) {
+      await page.keyboard.press("h");
+      await page.locator(".comparison-view button").last().click();
+      await page.keyboard.press("h");
+      await page.locator(".restore").waitFor();
+      await capture("lighting/" + file);
     }
-    if (!stable) throw new Error("Preview did not settle for " + id);
   }
 } finally {
   await browser?.close();

@@ -8,6 +8,15 @@
 
 在 COSMOS 中，这些素材按设备画质重新采样、转为 WebP，并通过实时着色器计算光照、光晕和色调。云层、城市灯光、天体自转速度和相位均为演示效果，与实时观测无关。项目独立制作，未获上述机构背书。
 
+## 地形、光照与颜色
+
+- 火星使用 [NASA 行星数据系统 MGS MOLA MEGDR](https://pds-geosciences.wustl.edu/mgs/mgs-m-mola-5-megdr-l3-v1/mgsl_300x/meg016/) 的全球测高网格 [megt90n000eb.img](https://pds-geosciences.wustl.edu/mgs/mgs-m-mola-5-megdr-l3-v1/mgsl_300x/meg016/megt90n000eb.img)（每度 16 个采样点）。Credit: NASA / GSFC / MOLA Science Team。
+- 水星使用 [USGS Astrogeology · Mercury MESSENGER Global DEM 665m](https://astrogeology.usgs.gov/search/map/mercury_messenger_global_dem_665m) 的 [Mercury_Messenger_USGS_DEM_Global_665m_v2.tif](https://planetarymaps.usgs.gov/mosaic/Mercury_Messenger_USGS_DEM_Global_665m_v2.tif)。Credit: USGS / NASA / Johns Hopkins University Applied Physics Laboratory / Carnegie Institution of Washington。
+- 将以上两份原始数据放在 tools/planet-downloads 下，运行 node tools/relief.mjs mars mercury 可重建三档高程纹理。处理包括单位转换、经度对齐、重采样与灰度压缩。月球、水星、火星的坡度和近距离遮蔽由高程计算。为便于看到坑缘和谷壁，画面放大了地形起伏，光照角度为演示设定。请勿从阴影反推实际高度。
+- 金星、天王星和海王星默认增强色差并叠加模拟云丝。「近似自然色」降低反差，近似可见光外观。两种模式均未经光谱定标。参考 [NASA 金星云纹](https://science.nasa.gov/photojournal/venus-colorized-clouds/)、[哈勃冰巨行星观测](https://science.nasa.gov/asset/hubble/uranus-and-neptune/) 和 [牛津大学冰巨行星颜色研究](https://www.ox.ac.uk/news/2024-01-05-new-images-reveal-what-neptune-and-uranus-really-look-0)。海王星的暗斑与伴生亮云沿用原贴图，描述历史风暴形态。
+- 土星的[北极六边形急流](https://science.nasa.gov/mission/cassini/science/saturn/hexagon-in-motion/)与[卡西尼环缝](https://science.nasa.gov/photojournal/the-great-divide/)按形态模拟。土星和天王星的环系均有简化，细环宽度和亮度经调整。
+- 太阳表面叠加了程序生成的米粒组织、黑子群与日珥。「白光光球」是色调和结构示意。其余恒星表面、磁活动和双星间距为艺术重建。运行 node tools/granules.mjs 可重新生成对流纹理。木星近景使用 [哈勃 OPAL 观测拼图](./jupiter-opal.md)。
+
 ## 原始下载地址
 
 - earth — [world.200407.3x5400x2700.jpg](https://assets.science.nasa.gov/content/dam/science/esd/eo/images/bmng/bmng-base/july/world.200407.3x5400x2700.jpg)
