@@ -94,5 +94,46 @@ test("八组观测对照改变三维画面，可用键盘原位还原", async (t
       name + " 没有回到同一机位与时刻",
     );
   }
+  // Measure rendered pixels as well as the readout. Rotating a texture under
+  // a camera-mounted light must not pass this check.
+  await page.keyboard.press("/");
+  await page.getByRole("textbox").fill("地球");
+  await page.getByRole("textbox").press("Enter");
+  const phase = page.locator("#lit-fraction");
+  await page.waitForFunction(
+    () => document.querySelector("#lit-fraction")?.textContent === "71%",
+  );
+  const brightness = async () => {
+    const pixels = await frame();
+    return pixels.reduce((sum, v) => sum + v, 0) / pixels.length;
+  };
+  const initial = await brightness();
+  async function drag(from, to) {
+    await page.mouse.move(from, 245);
+    await page.mouse.down();
+    await page.mouse.move(to, 245, { steps: 5 });
+    await page.mouse.up();
+    return brightness();
+  }
+  const bright = await drag(140, 345);
+  assert.ok(parseInt(await phase.innerText()) > 90);
+  const dark = await drag(345, 16);
+  assert.ok(parseInt(await phase.innerText()) < 45);
+  assert.ok(
+    bright > initial && dark < initial * 0.7,
+    JSON.stringify({ bright, initial, dark }),
+  );
+  await page.keyboard.press("r");
+  await page.locator(".lightDial summary").click();
+  const angle = page.getByRole("slider", { name: /光源偏转/ });
+  await angle.press("End");
+  await page.waitForFunction(
+    () => document.querySelector("#lit-fraction").textContent === "29%",
+  );
+  await page.getByRole("button", { name: "跟随太阳" }).click();
+  assert.ok(await angle.isDisabled());
+  await page.getByRole("button", { name: "复原", exact: true }).click();
+  await page.keyboard.press("Escape");
+  assert.ok(Math.abs((await brightness()) - initial) < 1);
   assert.deepEqual(errors, []);
 });

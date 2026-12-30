@@ -3,6 +3,7 @@ import * as T from "three";
 import { useFrame } from "@react-three/fiber";
 import { useTexture } from "@react-three/drei";
 import { placeLabel } from "./labels";
+import { showPhase } from "./ViewDial";
 import { Halo } from "./Galaxy";
 import { Dust } from "./SkyDust";
 import {
@@ -22,56 +23,70 @@ import {
   cloudFragment,
   distantFragment,
   ringFragment,
+  ringShadow,
   narrowRings,
 } from "./planets";
 import { starFragment, prominence } from "./stars";
 
 const stars = ["sun", "sirius", "vega", "betel", "polaris", "proxima"];
+const vertical = new T.Vector3(0, 1, 0);
+const dawn = new T.Vector3(-0.35, 0.88, -0.84);
 const earthFragment = `
 uniform sampler2D base,cloud,night,relief,sea;
 uniform float time,sunrise;
 uniform vec3 sunDirection;
-varying vec3 n,local,eye;
+varying vec3 n,local,eye,localLight;
 varying vec2 coord;
 void main(){
  vec3 N=normalize(n), V=normalize(eye);
  float edge=clamp(1.-dot(V,N),0.,1.);
  vec3 f=texture2D(base,coord).rgb;
- vec3 L=normalize(mix(sunDirection,vec3(-.35,.88,-.84),sunrise));
+ vec3 L=sunDirection;
  float facing=dot(N,L);
 
-  float day=smoothstep(-.14,.19,facing);
+  float day=smoothstep(-.085,.14,facing);
   float light=day*(.12+.94*pow(max(facing,0.),.65));
   vec3 c=pow(f,vec3(2.1))*(vec3(.014,.022,.041)+light*1.35);
    vec2 at=vec2(fract(coord.x+time*.001),coord.y);
-   float clouds=texture2D(cloud,at).r;
+   float clouds=textureGrad(cloud,at,dFdx(coord),dFdy(coord)).r;
+   // Follow sunlight to a spherical cloud shell. Shadows grow at grazing angles.
+   vec3 p=normalize(local), east=normalize(vec3(p.z,0.,-p.x)), north=cross(p,east);
+   float mu=max(0.,facing);
+   float travel=sqrt(mu*mu+.006)-mu;
+   vec2 shift=vec2(dot(localLight,east)/max(.08,length(p.xz)),2.*dot(localLight,north))*travel/6.2831853;
+   vec2 shadowUV=vec2(fract(at.x+shift.x),at.y+shift.y);
+   float shade=textureGrad(cloud,shadowUV,dFdx(coord),dFdy(coord)).r;
    vec2 bump=texture2D(relief,coord).rg-.5;
    float ocean=texture2D(sea,coord).r;
-   float spec=pow(max(0.,dot(normalize(V+L),normalize(N+vec3(bump,0.)))),46.)*ocean;
-   c=c*vec3(.86,1.,1.19)+vec3(.005,.042,.13)*ocean*light+vec3(1.,.88,.76)*spec*.5;
-   c*=1.-.5*texture2D(cloud,at+vec2(.002,-.002)).r;
-   c=mix(c,vec3(.004,.009,.022)+vec3(1.,.99,.98)*light,clamp(pow(clouds,1.32)*1.3,0.,1.));
-   float oval=abs(local.y)-.9+.022*sin(local.x*18.+time*.3);
-   c+=vec3(.03,.68,.43)*exp(-abs(oval)*61.)*(.24+.68*texture2D(cloud,coord*vec2(1.,.5)+vec2(0.,.32)).r)*(1.-day);
+   vec3 H=normalize(V+L);
+   float spec=pow(max(0.,dot(H,N)),85.)*ocean*smoothstep(0.,.14,mu);
+   float slope=dot(bump,vec2(dot(localLight,east),dot(localLight,north)));
+   c*=1.+clamp(slope*1.8,-.38,.38)*day*(1.-ocean);
+   c=c*vec3(.86,1.,1.19)+vec3(.005,.042,.13)*ocean*light+vec3(1.,.87,.68)*spec*(.68+edge);
+   c*=1.-.62*shade*day;
+   float dusk=exp(-abs(facing)*13.);
+   vec3 sunlight=mix(vec3(1.,.99,.98),vec3(1.,.42,.16),dusk);
+   c=mix(c,vec3(.002,.006,.015)+sunlight*(light+.1*dusk),clamp(pow(clouds,1.32)*1.3,0.,1.));
    vec3 city=texture2D(night,coord).rgb;
-   c+=city*city*vec3(2.,1.42,.67)*(1.-day)*(1.-.65*clouds);
-   c+=vec3(.04,.3,1.)*pow(edge,3.)*(.14+1.86*day);
+   c+=city*city*vec3(3.1,1.82,.74)*(1.-day)*(1.-.65*clouds);
+   c+=vec3(.04,.3,1.)*pow(edge,3.)*(.048+1.86*day);
    c+=vec3(.79,.96,1.)*pow(edge,10.)*day;
-   c+=vec3(1.,.25,.042)*pow(edge,4.)*exp(-abs(facing)*12.)*sunrise;
+   c+=vec3(1.,.25,.042)*pow(edge,3.)*dusk*(.44+sunrise);
 
  gl_FragColor=vec4(c,1.);
  #include <colorspace_fragment>
 }`;
 const atmosphere = `
 varying vec3 n,eye;
-uniform float sunrise;
 uniform vec3 sunDirection,scatter;
 uniform float strength;
 void main(){
- vec3 L=normalize(mix(sunDirection,vec3(-.35,.88,-.84),sunrise));
- float phase=clamp(1.+dot(normalize(n),normalize(eye))/.324,0.,1.);
- float light=smoothstep(-.3,.52,dot(normalize(n),L));
- gl_FragColor=vec4(scatter*(.13+light*2.),strength*pow(1.-phase,5.));
+ vec3 V=normalize(eye), N=normalize(n);
+ float depth=clamp(-dot(N,V)/.319,0.,1.);
+ vec3 tangent=normalize(N-dot(N,V)*V);
+ float light=smoothstep(-.18,.48,dot(tangent,sunDirection));
+ float forward=pow(max(0.,dot(-V,sunDirection)),6.);
+ gl_FragColor=vec4(scatter*(.04+light*(1.85+2.*forward)),strength*pow(depth,4.));
  #include <colorspace_fragment>
 }`;
 // Billboard coordinates follow the apparent radius of the sphere, even at close zoom.
@@ -226,8 +241,6 @@ export function Globe({
     }),
     [id, selected, moon, noise, base, extra, cloud, night, relief, sea],
   );
-  const rings = useRef<T.ShaderMaterial>(null);
-  const air = useRef<T.ShaderMaterial>(null);
   const companion = useRef<T.Group>(null);
   const project = useMemo(() => new T.Vector3(), []);
   const normal = useMemo(() => new T.Vector3(), []);
@@ -239,16 +252,35 @@ export function Globe({
       !sim.intro || !sim.solar || earth || moon || sim.introTime > 3.35;
     if (!obj.visible) return;
     const uniforms = (surface.current.material as T.ShaderMaterial).uniforms;
+    obj.getWorldPosition(project);
     const study = selected && sim.study;
+    const film = sim.intro || sim.tour || sim.storm;
+    const sunrise = !earth
+      ? 0
+      : sim.intro
+        ? 1 - T.MathUtils.smoothstep(sim.introTime, 0, 2.5)
+        : sim.tour && sim.chapter === 0
+          ? 1 - T.MathUtils.smoothstep(sim.tourTime, 0.2, 5.4)
+          : 0;
     const sun = uniforms.sunDirection.value as T.Vector3;
-    if (!selected && sim.solar && !isStar) obj.getWorldPosition(sun).negate();
-    else if (terrain)
-      sun.set(-0.82, 0.38, study ? (id === "mars" ? 0.32 : 0.045) : 0.72);
-    else if (id === "saturn") sun.set(-0.88, study ? 0.615 : 0.216, 0.55);
-    else sun.set(-0.84, 0.49, earth ? 0.47 : 0.68);
-    sun.transformDirection(camera.matrixWorldInverse);
+    if (!isStar) {
+      // Both modes start in world space. Transform once for all material layers.
+      if (!selected || (!film && sim.sunAngle === null)) {
+        sun.copy(project).negate();
+      } else {
+        if (terrain)
+          sun.set(-0.82, 0.38, study ? (id === "mars" ? 0.32 : 0.045) : 0.72);
+        else if (id === "saturn") sun.set(-0.88, study ? 0.615 : 0.216, 0.55);
+        else if (jupiter) sun.set(-0.76, 0.45, 0.6);
+        else sun.set(-0.84, earth ? 0.34 : 0.42, earth ? 0.42 : 0.68);
+        if (sunrise) sun.lerp(dawn, sunrise);
+        if (!film && sim.sunAngle)
+          sun.applyAxisAngle(vertical, T.MathUtils.degToRad(sim.sunAngle));
+      }
+      sun.transformDirection(camera.matrixWorldInverse);
+      if (selected && !film) showPhase(sun);
+    }
     uniforms.study.value = study ? 1 : 0;
-    rings.current?.uniforms.sunDirection.value.copy(sun);
     const elapsed = selected ? sim.t - sim.focusStart : sim.t;
     if (companion.current) {
       const phase = elapsed * 0.042;
@@ -261,21 +293,10 @@ export function Globe({
     if (id === "polaris")
       obj.scale.setScalar(1 + 0.065 * Math.sin(elapsed * 1.4));
     uniforms.time.value = planet || isStar ? elapsed : sim.t;
-    uniforms.sunrise.value = sim.intro
-      ? 1 - T.MathUtils.smoothstep(sim.introTime, 0, 2.5)
-      : sim.tour && sim.chapter === 0
-        ? 1 - T.MathUtils.smoothstep(sim.tourTime, 0.2, 5.4)
-        : 0;
-    if (air.current) {
-      air.current.uniforms.sunDirection.value.copy(uniforms.sunDirection.value);
-      air.current.uniforms.sunrise.value = uniforms.sunrise.value;
-    }
+    uniforms.sunrise.value = sunrise;
     if (jupiter) {
       uniforms.time.value =
         elapsed + sim.cloudOffset + (sim.later ? cloudStep : 0);
-      uniforms.sunDirection.value
-        .set(-0.76, 0.45, 0.6)
-        .transformDirection(camera.matrixWorldInverse);
     }
     surface.current.rotation.y = jupiter
       ? spin(sim)
@@ -284,7 +305,6 @@ export function Globe({
         : earth
           ? sim.t * 0.041 - 1.87
           : elapsed * (id === "vega" ? 0.23 : 0.043);
-    obj.getWorldPosition(project);
     if (jupiter) {
       if (sim.storm && sim.winds) projectWinds(surface.current, camera, size);
       const pin = document.getElementById("storm-pin");
@@ -352,12 +372,12 @@ export function Globe({
         }}
         onClick={(e) => {
           e.stopPropagation();
-          if (!sim.intro && !sim.tour && e.delta < 6)
+          if (!selected && !sim.intro && !sim.tour && e.delta < 6)
             select(id, e.nativeEvent.detail > 1);
         }}
         onDoubleClick={(e) => {
           e.stopPropagation();
-          if (!sim.intro && !sim.tour) select(id, true);
+          if (!selected && !sim.intro && !sim.tour) select(id, true);
         }}
       >
         <sphereGeometry args={[1, 16, 12]} />
@@ -397,21 +417,39 @@ export function Globe({
               />
             </group>
           )}
+          {earth && selected && (
+            <Dust
+              sim={sim}
+              sun={u.sunDirection.value}
+              count={sim.low ? 4200 : 12000}
+              trajectory={`
+                float a=TAU*s.x;
+                float wave=sin(6.*a+.47*time)+.28*sin(18.*a-time*.28);
+                float lat=sign(s.y-.5)*(1.11+.028*wave+.05*(fract(s.y*2.)-.5));
+                vec3 dir=vec3(cos(lat)*cos(a),sin(lat),cos(lat)*sin(a));
+                float ribbon=.54+.46*cos(a*5.+time*.65+wave);
+                p=dir*(1.005+s.z*(.026+.039*ribbon));
+                vec3 light=normalize(transpose(normalMatrix)*sunDirection);
+                float night=1.-smoothstep(-.36,.04,dot(dir,light));
+                diameter=${sim.low ? ".05" : ".032"};
+                vec3 color=mix(vec3(.03,1.,.55),vec3(.34,.31,1.),s.z*s.z);
+                tint=vec4(color,.011*night*ribbon*ribbon*(1.-s.z));
+              `}
+            />
+          )}
         </mesh>
         {(earth || (selected && planet && !moon && id !== "mercury")) && (
           <mesh scale={[1.055, 1.055 * (planet?.pole ?? 1), 1.055]}>
             <sphereGeometry args={[1, 192, 128]} />
             <shaderMaterial
-              ref={air}
               uniforms={{
-                sunrise: { value: 0 },
                 scatter: {
                   value: earth
                     ? new T.Color(0.085, 0.44, 1.3)
                     : new T.Color(b.color),
                 },
                 strength: { value: earth ? 1 : id === "mars" ? 0.14 : 0.29 },
-                sunDirection: { value: new T.Vector3() },
+                sunDirection: u.sunDirection,
               }}
               side={T.BackSide}
               transparent
@@ -428,14 +466,13 @@ export function Globe({
               args={id === "saturn" ? [1.21, 2.29, 384] : [1.59, 2.07, 384]}
             />
             <shaderMaterial
-              ref={rings}
               transparent
               depthWrite={false}
               side={T.DoubleSide}
               vertexShader={surfaceVertex}
               uniforms={{
                 rings: { value: extra ?? noise },
-                sunDirection: { value: new T.Vector3() },
+                sunDirection: u.sunDirection,
               }}
               fragmentShader={id === "saturn" ? ringFragment : narrowRings}
             />
@@ -445,6 +482,8 @@ export function Globe({
           <Dust
             sim={sim}
             texture={extra}
+            sun={u.sunDirection.value}
+            prelude={ringShadow}
             count={sim.low ? 4500 : 19500}
             trajectory={`
           float r=1.17+s.x*1.17;
@@ -454,7 +493,10 @@ export function Globe({
           float scale=length(modelViewMatrix[0].xyz);
           float dist=length(modelViewMatrix[3].xyz)/scale;
           diameter=.003+.014*pow(s.z,6.);
-          tint=vec4(ice.rgb,ice.a*smoothstep(.034,.042,abs(r-1.986))*(1.-smoothstep(3.,8.,dist)));
+          vec3 light=transpose(normalMatrix)*sunDirection;
+          float lit=ringLight(p.xzy,light.xzy);
+          float glint=pow(max(0.,sin(127.*a+time*1.8)),18.);
+          tint=vec4(ice.rgb*(.06+lit*(1.+1.5*glint)),ice.a*smoothstep(.034,.042,abs(r-1.986))*(1.-smoothstep(3.,10.,dist)));
         `}
           />
         )}

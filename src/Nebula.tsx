@@ -12,7 +12,7 @@ function volume(orion: boolean) {
   vec2 a=abs(st*2.-1.);
   float ellipse=length(a)+.034*sin(a.y*14.+a.x*7.)+.026*cos(a.x*20.);
   float wisps=.043*sin(25.*st.x+8.*st.y)+.019*cos(57.*st.y-42.*st.x);
-  return (1.-smoothstep(.68,1.,max(a.x,a.y)))*(1.-smoothstep(.58,1.02,ellipse+wisps));
+  return (1.-smoothstep(.54,1.,max(a.x,a.y)))*(1.-smoothstep(.52,1.02,ellipse+wisps));
  }
  float depth(vec2 st){
   vec2 q=st*2.-1.;
@@ -56,7 +56,8 @@ function filamentFragment(orion: boolean) {
   vec3 rgb=texture2D(image,st).rgb;
   float light=max(rgb.r,max(rgb.g,rgb.b));
   vec3 low=textureLod(image,st,3.).rgb;
-  vec3 col=mix(vec3(light),rgb,1.22)+.62*(rgb-low);
+  vec3 col=mix(vec3(light),rgb,1.36)+.73*(rgb-low);
+  col*=.78+.14*light;
   gl_FragColor=vec4(max(col-.027,0.),feather(st)*facing*(.91-.21*smoothstep(.74,1.,light)));
  }`
   );
@@ -69,7 +70,7 @@ function gas(orion: boolean, amount: number) {
  float a=s.z*2.-1.;
  float dist=a*sqrt(max(.01,1.-dot(q,q)*.86));
  p=locationInCloud(st,dist*1.05);
- p.xy+=.018*dist*vec2(sin(q.y*6.+time*.09),cos(q.x*5.+time*.14));
+ p.xy+=.046*dist*vec2(sin(q.y*6.+time*.12),cos(q.x*5.+time*.16));
  vec3 col=texture2D(image,st).rgb;
  float facing=opacityFacing(modelViewMatrix[2].xyz,modelViewMatrix[3].xyz);
  vec2 side=vec2(.5+dist*.42,s.y)+.054*q.x;

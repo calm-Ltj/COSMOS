@@ -25,12 +25,14 @@ export function Dust({
   count,
   trajectory,
   texture,
+  sun,
   prelude = "",
 }: {
   sim: Sim;
   count: number;
   trajectory: string;
   texture?: T.Texture;
+  sun?: T.Vector3;
   prelude?: string;
 }) {
   const points = useMemo(() => {
@@ -47,6 +49,7 @@ export function Dust({
  varying vec4 tint;
  uniform float pixelScale,time;
  uniform sampler2D image;
+ uniform vec3 sunDirection;
  const float TAU=6.283185307;
  ${prelude}
  void main(){
@@ -75,6 +78,7 @@ export function Dust({
           time: { value: sim.t },
           pixelScale: { value: 500 },
           image: { value: texture ?? null },
+          sunDirection: { value: sun },
         }}
         vertexShader={vs}
         fragmentShader={pointFragment}

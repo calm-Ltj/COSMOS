@@ -498,3 +498,27 @@ export const byId = Object.fromEntries(catalog.map((b) => [b.id, b]));
 export function matches(b: Body, k: Filter) {
   return k === "全部" || b.kind === k || (k === "太阳系" && b.id === "sun");
 }
+
+// Use the same category, name and catalogue number matching in both views.
+export function searchCatalog(query: string, filter: Filter = "全部") {
+  const term = query.trim().toLowerCase();
+  const score = (b: Body) => {
+    const names = [
+      b.name,
+      b.en.toLowerCase(),
+      b.stats.梅西耶编号?.toLowerCase(),
+    ];
+    if (names.includes(term)) return 2;
+    return names.some((name) => name?.includes(term)) ? 1 : 0;
+  };
+  const family = catalog.filter((b) => matches(b, filter));
+  if (!term) return family;
+  return family
+    .filter((b) =>
+      [b.name, b.en, b.kind, b.type, ...Object.values(b.stats)]
+        .join(" ")
+        .toLowerCase()
+        .includes(term),
+    )
+    .sort((a, b) => score(b) - score(a));
+}

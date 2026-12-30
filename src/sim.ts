@@ -48,7 +48,7 @@ export function initSim() {
     : (Number(setting) as Quality);
   const target = new URLSearchParams(window.location.search).get("body") ?? "";
   const body = Object.hasOwn(byId, target) ? byId[target] : undefined;
-  const intro = !body && !reduced.matches && !preference("visited");
+
   const sim = {
     quality,
     auto,
@@ -58,6 +58,7 @@ export function initSim() {
     t: 0,
     focusStart: 0,
     study: false,
+    sunAngle: 0 as number | null, // null follows the Sun in the orbit model
     storm: false,
     jets: false,
     winds: false,
@@ -72,16 +73,17 @@ export function initSim() {
     nebula: true,
     bloom: true,
     fade: 1,
+    flight: 0,
     variant: target === "m31" ? 1 : target === "m33" ? 2 : 0,
-    selected: body?.id ?? (intro ? "earth" : ""),
-    solar: intro || body?.kind === "太阳系" || target === "sun",
+    selected: body?.id ?? "",
+    solar: body?.kind === "太阳系" || target === "sun",
     action: 0,
     quick: false,
     zoom: 1,
     pitch: 0,
     yaw: 0,
     hover: "",
-    intro,
+    intro: false,
     introTime: 0,
     tour: false,
     chapter: 0,
