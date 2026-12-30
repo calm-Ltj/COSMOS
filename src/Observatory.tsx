@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, ArrowUpRight } from "lucide-react";
 import { byId } from "./catalog";
 import { reduced, type Sim } from "./sim";
+import { sequence } from "./SkyDust";
 
 // Decorative, screen-space dust, separate from the simulation and its pick targets.
 export function Starlight({ sim, active }: { sim: Sim; active: boolean }) {
@@ -18,9 +19,8 @@ export function Starlight({ sim, active }: { sim: Sim; active: boolean }) {
       my = 0,
       x = 0,
       y = 0;
-    let seed = 318;
-    const random = () => (seed = Math.imul(seed, 16807) >>> 0) / 4294967296;
-    const stars = Array.from({ length: 1750 }, () => ({
+    const random = sequence(318);
+    const stars = Array.from({ length: 800 }, () => ({
       u: random(),
       v: random(),
       z: random(),
@@ -31,7 +31,7 @@ export function Starlight({ sim, active }: { sim: Sim; active: boolean }) {
     function paint(now: number) {
       if (active && !reduced.matches && !document.hidden)
         frame = requestAnimationFrame(paint);
-      if (now && now - last < 40) return;
+      if (now && now - last < (sim.low ? 40 : 30)) return;
       last = now;
       const t = reduced.matches ? 0 : sim.t;
       x += (mx - x) * 0.065;
@@ -39,24 +39,27 @@ export function Starlight({ sim, active }: { sim: Sim; active: boolean }) {
       ctx.clearRect(0, 0, w, h);
       const amount = Math.min(
         stars.length,
-        Math.ceil((w * h) / (sim.low ? 1150 : 700)),
+        Math.ceil((w * h) / (sim.low ? 2050 : 1250)),
       );
       for (let i = 0; i < amount; i++) {
         const s = stars[i],
           depth = s.z * s.z;
         const px =
-          ((s.u * (w + 80) + t * (0.42 + depth * 1.7)) % (w + 80)) -
+          ((s.u * (w + 80) + t * (0.62 + depth * 4.7)) % (w + 80)) -
           40 +
-          x * depth;
-        const py = ((s.v * (h + 80) + t * 0.32) % (h + 80)) - 40 + y * depth;
+          (x + 7 * Math.sin(s.phase + t * 0.16)) * depth;
+        const py =
+          ((s.v * (h + 80) + t * 0.62) % (h + 80)) -
+          40 +
+          (y + 9 * Math.cos(s.phase + t * 0.28)) * depth;
         const a =
           (0.38 + 0.24 * Math.sin(t * (0.36 + s.z) + s.phase)) * (0.45 + depth);
-        const r = 0.5 + depth * 1.36;
+        const r = 0.6 + depth * 1.5;
         ctx.fillStyle = s.color;
         ctx.globalAlpha = a;
         ctx.fillRect(px, py, r, r);
         if (i % 59 === 0 && py > h * 0.12) {
-          const size = 10 + depth * 19;
+          const size = 8 + depth * 16;
           const g = ctx.createRadialGradient(px, py, 0, px, py, size);
           g.addColorStop(0, s.color);
           g.addColorStop(0.16, s.color + "55");
@@ -76,21 +79,36 @@ export function Starlight({ sim, active }: { sim: Sim; active: boolean }) {
           ctx.fill();
         }
       }
-      // A brief streak across the unlabelled upper sky, on the simulation clock.
-      const phase = (t % 16) / 1.8;
-      if (phase < 1 && active && !reduced.matches) {
-        const px = w * (0.56 - phase * 0.3),
-          py = h * (0.08 + phase * 0.16);
-        const tail = Math.min(140, w * 0.16);
-        const trail = ctx.createLinearGradient(px, py, px + tail, py);
+      // Vary the path each pass, keeping every spark on the simulation clock.
+      const pass = Math.floor(t / 11);
+      const phase = (t % 11) / 1.55;
+      if (phase < 1 && !reduced.matches) {
+        const px = w * (0.67 + 0.22 * Math.sin(pass * 7.3) - phase * 0.39);
+        const py = h * (0.08 + 0.1 * Math.sin(pass * 3.4) + phase * 0.22);
+        const tail = Math.min(176, w * 0.19) * Math.sin(phase * Math.PI);
+        const rise = (tail * 0.56 * h) / w;
+        const trail = ctx.createLinearGradient(px, py, px + tail, py - rise);
         trail.addColorStop(0, "#fff1d9");
+        trail.addColorStop(0.28, "#bddcffb0");
         trail.addColorStop(1, "#a2caff00");
-        ctx.globalAlpha = Math.sin(phase * Math.PI) * 0.84;
+        ctx.globalAlpha = Math.sin(phase * Math.PI);
         ctx.strokeStyle = trail;
         ctx.beginPath();
         ctx.moveTo(px, py);
-        ctx.lineTo(px + tail, py - (tail * 0.53 * h) / w);
+        ctx.lineTo(px + tail, py - rise);
         ctx.stroke();
+        ctx.fillStyle = trail;
+        for (let i = 0; i < 34; i++) {
+          const f = (stars[i].u + phase * 2) % 1;
+          const spread = (stars[i].v - 0.5) * 16 * f;
+          ctx.fillRect(px + tail * f, py - rise * f + spread, 1.2, 1.2);
+        }
+        const glow = ctx.createRadialGradient(px, py, 0, px, py, 11);
+        glow.addColorStop(0, "#fff");
+        glow.addColorStop(0.2, "#d9eaff88");
+        glow.addColorStop(1, "#83b5ff00");
+        ctx.fillStyle = glow;
+        ctx.fillRect(px - 11, py - 11, 22, 22);
       }
       ctx.globalAlpha = 1;
     }
@@ -143,8 +161,8 @@ const route = [
   "saturn",
   "orion",
   "blackhole",
-  "moon",
   "mars",
+  "moon",
   "jupiter",
   "m31",
   "crab",
@@ -154,56 +172,73 @@ const route = [
 export function Exhibits({
   solar,
   choose,
+  atlas,
 }: {
+  atlas: React.ReactNode;
   solar: boolean;
   choose: (id: string) => void;
 }) {
   const ids = solar ? solarRoute : route;
   const [index, turn] = useState(0);
   const start = useRef<number | null>(null);
+  const reel = useRef<HTMLDivElement>(null);
   function step(n: number) {
+    const strip = reel.current!;
+    if (!reduced.matches) {
+      const offset =
+        strip.children[1].getBoundingClientRect().left -
+        strip.children[0].getBoundingClientRect().left;
+      strip.animate(
+        [{ transform: `translateX(${offset * n}px)` }, { transform: "none" }],
+        { duration: 400, easing: "cubic-bezier(.18,.77,.24,1)" },
+      );
+    }
     turn((i) => (i + n + ids.length) % ids.length);
   }
   return (
     <section className="exhibits" aria-label="精选天体">
+      <div className="reelTitle">{atlas}</div>
       <button aria-label="上一组天体" onClick={() => step(-1)}>
         <ChevronLeft />
       </button>
-      <div
-        className="reel"
-        onTouchStart={(e) => (start.current = e.touches[0].clientX)}
-        onTouchEnd={(e) => {
-          if (start.current !== null) {
-            const d = e.changedTouches[0].clientX - start.current;
-            if (Math.abs(d) > 36) step(d < 0 ? 1 : -1);
-          }
-          start.current = null;
-        }}
-      >
-        {Array.from({ length: 5 }, (_, i) => {
-          const id = ids[(index + i) % ids.length],
-            b = byId[id];
-          return (
-            <button
-              key={id}
-              className={"exhibit exhibit-" + id}
-              onClick={() => choose(id)}
-              aria-label={"探索" + b.name}
-            >
-              <img
-                alt=""
-                width="520"
-                height="420"
-                src={"/exhibits/" + id + ".jpg"}
-              />
-              <span>
-                {b.name}
-                <small>{b.en}</small>
-              </span>
-              <ArrowUpRight size={15} />
-            </button>
-          );
-        })}
+      <div className="reelWindow">
+        <div
+          ref={reel}
+          className="reel"
+          onTouchStart={(e) => (start.current = e.touches[0].clientX)}
+          onTouchEnd={(e) => {
+            if (start.current !== null) {
+              const d = e.changedTouches[0].clientX - start.current;
+              if (Math.abs(d) > 36) step(d < 0 ? 1 : -1);
+            }
+            start.current = null;
+          }}
+        >
+          {Array.from({ length: 5 }, (_, i) => {
+            const id = ids[(index + i) % ids.length],
+              b = byId[id];
+            return (
+              <button
+                key={id}
+                className={"exhibit exhibit-" + id}
+                onClick={() => choose(id)}
+                aria-label={"探索" + b.name}
+              >
+                <img
+                  alt=""
+                  width="520"
+                  height="420"
+                  src={"/exhibits/" + id + ".jpg"}
+                />
+                <span>
+                  {b.name}
+                  <small>{b.en}</small>
+                </span>
+                <ArrowUpRight size={15} />
+              </button>
+            );
+          })}
+        </div>
       </div>
       <button aria-label="下一组天体" onClick={() => step(1)}>
         <ChevronRight />

@@ -17,6 +17,7 @@ import {
   catalog,
   byId,
   matches,
+  searchCatalog,
   kinds,
   type Filter,
   type Body,
@@ -37,23 +38,7 @@ export function Catalog({
   q: string;
   query: (s: string) => void;
 } & Shared) {
-  const term = q.trim().toLowerCase();
-  const rank = (b: Body) =>
-    [b.name, b.en.toLowerCase()].some((n) => n === term)
-      ? 2
-      : [b.name, b.en.toLowerCase()].some((n) => n.includes(term))
-        ? 1
-        : 0;
-  const data = catalog
-    .filter(
-      (b) =>
-        matches(b, k) &&
-        [b.name, b.en, b.type, ...Object.values(b.stats)]
-          .join(" ")
-          .toLowerCase()
-          .includes(term),
-    )
-    .sort((a, b) => rank(b) - rank(a));
+  const data = searchCatalog(q, k);
   return (
     <>
       <div className="catalogHeader">
@@ -262,6 +247,7 @@ export function Detail({
     choose(family[(current + family.length + step) % family.length].id);
   const jupiter = b.id === "jupiter";
   const observation = observations[b.id];
+  const comparesLight = ["moon", "mars", "mercury", "saturn"].includes(b.id);
   const info = (
     <>
       {jupiter && <p>{b.intro}</p>}
@@ -295,11 +281,15 @@ export function Detail({
       <div className="flex gap-2">
         {b.related.map((id) => (
           <button className="related" key={id} onClick={() => choose(id)}>
+            <img loading="lazy" alt="" src={"/exhibits/" + id + ".jpg"} />
             {byId[id].name}
             <ChevronRight size={14} />
           </button>
         ))}
       </div>
+      <a className="source diagramLink" href={"/atlas.html#" + b.id}>
+        查看{b.name}互动图解 ↗
+      </a>
       <p className="note">
         {b.kind === "星系" || (b.kind === "恒星" && b.id !== "sun")
           ? "艺术重建"
@@ -493,12 +483,20 @@ export function Detail({
           <p>{b.intro}</p>
           {observation && (
             <div className="comparison-view">
+              <h3>
+                <SlidersHorizontal />
+                观测对照
+              </h3>
               <div role="group" aria-label={b.name + "观测对照"}>
                 {observation.slice(0, 2).map((name, index) => (
                   <button
                     key={name}
-                    aria-pressed={sim.study === !!index}
+                    aria-pressed={
+                      (!comparesLight || sim.sunAngle !== null) &&
+                      sim.study === !!index
+                    }
                     onClick={() => {
+                      if (comparesLight) sim.sunAngle = 0;
                       sim.study = !!index;
                       refresh();
                     }}
@@ -507,7 +505,11 @@ export function Detail({
                   </button>
                 ))}
               </div>
-              <p aria-live="polite">{observation[sim.study ? 3 : 2]}</p>
+              <p aria-live="polite">
+                {comparesLight && sim.sunAngle === null
+                  ? "当前跟随太阳，选择上方任一光照可回到对照模式。"
+                  : observation[sim.study ? 3 : 2]}
+              </p>
             </div>
           )}
           {b.kind === "星系" && (
@@ -591,10 +593,23 @@ function Guide() {
         键缩放。点击带光环的星体查看资料，双击快速聚焦。
       </p>
       <p>
-        点击底部的示意距离或罗盘可以切换经典、俯视和侧视镜头。按 H
-        切换纯净视图，按空格键暂停或继续，按 / 搜索，按 R 重置镜头，按 Esc
-        关闭面板。
+        点击右下角的罗盘可以切换经典、俯视和侧视镜头。在导览中用左右方向键切换章节。
       </p>
+      <div className="guideKeys">
+        {[
+          ["搜索天体", "/"],
+          ["纯净视图", "H"],
+          ["重置镜头", "R"],
+          ["播放或暂停", "空格"],
+          ["旋转视角", "方向键"],
+          ["关闭面板", "Esc"],
+        ].map(([name, key]) => (
+          <div key={key}>
+            {name}
+            <kbd>{key}</kbd>
+          </div>
+        ))}
+      </div>
     </>
   );
 }

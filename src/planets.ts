@@ -26,7 +26,7 @@ void main(){
  local=position;
  n=normalMatrix*normal;
  coord=uv;
- localLight=normalize(inverse(mat3(modelViewMatrix))*sunDirection);
+ localLight=normalize(transpose(normalMatrix)*sunDirection);
  vec4 view=modelViewMatrix*vec4(position,1.);
  eye=-view.xyz;
  gl_Position=projectionMatrix*view;
@@ -48,17 +48,24 @@ vec4 ice(float r) {
 }
 `;
 
+export const ringShadow = `
+// Intersect the ray to the Sun with Saturn's oblate globe (pole along Z).
+float ringLight(vec3 point,vec3 sun){
+ vec3 p=point*vec3(1.,1.,1./.902);
+ vec3 l=normalize(sun*vec3(1.,1.,1./.902));
+ float t=max(0.,-dot(p,l));
+ return smoothstep(.981,1.017,length(p+t*l));
+}
+`;
+
 export const ringFragment = `
 varying vec3 local,localLight;
 ${ringProfile}
+${ringShadow}
 void main(){
  float r=length(local.xy);
  vec4 band=ice(r);
- // Intersect the ray to the Sun with the oblate globe in ring coordinates.
- vec3 p=local*vec3(1.,1.,1./.902);
- vec3 l=normalize(localLight*vec3(1.,1.,1./.902));
- float t=max(0.,-dot(p,l));
- float light=smoothstep(.981,1.017,length(p+t*l));
+ float light=ringLight(local,localLight);
  float a=band.a;
  vec3 albedo=band.rgb*vec3(1.31,1.30,1.23)+vec3(.10,.105,.109);
  albedo*=mix(.90,1.,smoothstep(1.47,1.75,r));
@@ -245,10 +252,11 @@ void main(){
    f=mix(blue,vec3(.535,.732,.819)+.42*(blue-vec3(.266,.475,.791)),study);
    rim=vec3(.315,.65,1.);
  }
- float day=smoothstep(-.12,.17,mu);
+ float day=smoothstep(-.085,.14,mu);
  float light=day*(.081+1.01*pow(max(0.,mu),.66));
  vec3 c=pow(clamp(f,.0,1.),vec3(2.2))*(vec3(.007,.013,.024)+light);
- c+=rim*pow(edge,3.6)*(.018+.31*day);
+ c+=rim*pow(edge,3.6)*(.012+.31*day);
+ c+=rim*pow(edge,12.)*day*(.18+.65*pow(max(0.,dot(-V,sunDirection)),4.));
  if(saturn){
    float t=-p.y*sign(localLight.y)/max(.0001,abs(localLight.y));
    float r=length(p.xz+t*localLight.xz);

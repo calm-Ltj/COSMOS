@@ -120,16 +120,22 @@ function Universe({ sim, select, advance, refresh, collapsed }: Props) {
   const ctrl = useRef<Controls>(null!),
     plane = useRef<T.Group>(null!);
   const cam = useThree((s) => s.camera) as T.PerspectiveCamera;
+  const invalidate = useThree((s) => s.invalidate);
+  // UI changes also update the mutable simulation while playback is paused.
+  useEffect(() => invalidate());
   const { width: w, height: h } = useThree((s) => s.size);
   const track = useMemo(
     () => ({
       id: -1,
+      subject: "",
       lift: 0,
       resume: 1,
       overview: new T.Vector3(),
       wasStorm: false,
       lastEnd: 0,
       axis: new T.Vector3(0, 1, 0),
+      right: new T.Vector3(1, 0, 0),
+      identity: new T.Quaternion(),
       following: false,
       turning: false,
       t: 1,
@@ -212,7 +218,9 @@ function Universe({ sim, select, advance, refresh, collapsed }: Props) {
                   0.08,
                   0.56,
                 )
-            : 1 -
+            : !sim.playing || reduced.matches
+              ? 0
+              : 1 -
                 T.MathUtils.smoothstep(
                   Math.min(shot, chapterSeconds - shot),
                   0.06,
@@ -228,9 +236,23 @@ function Universe({ sim, select, advance, refresh, collapsed }: Props) {
     const wide = w >= 960 && h > 540;
     const d0 =
         home(w, h) *
-        (sim.solar ? (wide ? 1.42 : 1.28) : mobile ? 0.94 : wide ? 1.09 : 1.03),
+        (sim.solar
+          ? wide
+            ? 1.53
+            : 1.28
+          : mobile
+            ? 0.94
+            : wide
+              ? T.MathUtils.clamp(1.57 - (0.24 * w) / h, 1.02, 1.21)
+              : 1.03),
       r = bodySize(sim.selected, sim.solar);
     const jupiter = sim.selected === "jupiter" && !film;
+    // Allow for the minimum drawer height, header and playback bar on short phones.
+    const drawerHeight = Math.max(286, h * 0.42);
+    const phoneFit =
+      mobile && !film && !sim.clean && !collapsed
+        ? (0.65 * h) / Math.max(160, h - drawerHeight - 166)
+        : 1;
     const fullDistance = deep
       ? 26 * Math.max(1, (h / w) * 1.16)
       : focus
@@ -248,18 +270,18 @@ function Universe({ sim, select, advance, refresh, collapsed }: Props) {
                 : film
                   ? 8.6
                   : 6.9) *
-          Math.max(1, (h / w) * (mobile ? 0.85 : 1.34))
+          Math.max(phoneFit, (h / w) * (mobile ? 0.85 : 1.34))
         : d0 * (sim.selected && !film ? 1.29 : 1);
     const end =
       jupiter && sim.storm
         ? r * Math.max(2.7, 1 + (1.46 * h) / w)
         : fullDistance;
     const overviewX = wide
-      ? -w * (sim.solar ? 0.103 : 0.142)
+      ? -w * (sim.solar ? 0.13 : 0.159)
       : mobile
         ? 0
         : -w * 0.055;
-    const overviewY = h * (mobile ? 0.151 : wide ? 0.023 : 0.075);
+    const overviewY = h * (mobile ? 0.151 : wide ? 0.087 : 0.075);
     const sx =
         sim.clean || film
           ? 0
@@ -281,7 +303,7 @@ function Universe({ sim, select, advance, refresh, collapsed }: Props) {
             : sim.selected && mobile
               ? collapsed
                 ? 24
-                : h * (jupiter ? 0.21 : 0.225)
+                : drawerHeight / 2 - (jupiter ? 0 : 5)
               : !sim.selected
                 ? overviewY
                 : 0;
@@ -331,9 +353,12 @@ function Universe({ sim, select, advance, refresh, collapsed }: Props) {
       a.resume = 1;
       const inFlight = a.t < 1;
       a.t = a.id === 0 || film || reduced.matches ? 1 : 0;
+      dt = Math.min(dt, 1 / 60);
       a.from.copy(c.target);
       a.offset.copy(cam.position).sub(c.target);
-      a.turning = jupiter && (sim.restoreGlobe || sim.storm);
+      // Stay outside the disk when resetting from the far side of a body.
+      a.turning = !!sim.selected && a.subject === sim.selected;
+      a.subject = sim.selected;
       // Store zoom relative to the full disk, so a phone can rotate during inspection.
       if (jupiter && sim.storm && !a.wasStorm) {
         if (!inFlight) a.overview.copy(a.offset).divideScalar(fullDistance);
@@ -364,12 +389,16 @@ function Universe({ sim, select, advance, refresh, collapsed }: Props) {
         .add(c.target);
     }
     a.lastEnd = end;
+    sim.flight = 0;
     if (a.t < 1) {
       a.t = Math.min(
         1,
         a.t + Math.min(dt, 0.24) / (a.turning ? 0.75 : sim.quick ? 0.42 : 1.32),
       );
       const f = a.t * a.t * (3 - 2 * a.t);
+      if (!a.turning && !reduced.matches)
+        sim.flight =
+          4 * f * (1 - f) * Math.min(1, a.from.distanceTo(a.dest) / 3);
       c.target.lerpVectors(a.from, a.dest, f);
       a.v.copy(a.direction);
       cam.position.lerpVectors(a.offset, a.v, f).add(c.target);
@@ -378,7 +407,7 @@ function Universe({ sim, select, advance, refresh, collapsed }: Props) {
           a.normal.copy(a.offset).normalize(),
           a.v.normalize(),
         );
-        a.inverse.slerp(new T.Quaternion(), 1 - f);
+        a.inverse.slerp(a.identity, 1 - f);
         cam.position
           .copy(a.normal)
           .applyQuaternion(a.inverse)
@@ -401,8 +430,8 @@ function Universe({ sim, select, advance, refresh, collapsed }: Props) {
       a.following = false;
       a.t = 1;
       const v = a.v.subVectors(cam.position, c.target).multiplyScalar(sim.zoom);
-      v.applyAxisAngle(new T.Vector3(0, 1, 0), sim.yaw).applyAxisAngle(
-        new T.Vector3(1, 0, 0),
+      v.applyAxisAngle(a.axis, sim.yaw).applyAxisAngle(
+        a.right.set(1, 0, 0).applyQuaternion(cam.quaternion),
         sim.pitch,
       );
       cam.position.copy(c.target).add(v);
@@ -414,6 +443,8 @@ function Universe({ sim, select, advance, refresh, collapsed }: Props) {
       a.sx += (sx - a.sx) * k;
       a.sy += (sy - a.sy) * k;
     }
+    if (a.t < 1 || Math.abs(sx - a.sx) + Math.abs(sy - a.sy) > 0.05)
+      invalidate();
     if (sim.intro) {
       const t = sim.introTime;
       if (sim.solar) {
@@ -457,7 +488,7 @@ function Universe({ sim, select, advance, refresh, collapsed }: Props) {
           a.direction.copy(a.offset).normalize(),
           a.normal.copy(a.v).normalize(),
         );
-        a.inverse.slerp(new T.Quaternion(), 1 - k);
+        a.inverse.slerp(a.identity, 1 - k);
         a.v
           .copy(a.direction)
           .applyQuaternion(a.inverse)
@@ -471,6 +502,8 @@ function Universe({ sim, select, advance, refresh, collapsed }: Props) {
     c.minDistance = deep ? 12 : focus ? r * 2.1 : 1.2;
     cam.setViewOffset(w, h, a.sx, a.sy, w, h);
     c.update();
+    // Light vectors, projected labels and the renderer need the same camera pose.
+    cam.updateMatrixWorld();
     const dist = cam.position.distanceTo(c.target);
     const read = document.getElementById("dist");
     const reading =
@@ -503,7 +536,7 @@ function Universe({ sim, select, advance, refresh, collapsed }: Props) {
         enableDamping={!reduced.matches}
         dampingFactor={0.12}
         maxDistance={Math.max(68, home(w, h) * 1.8)}
-        rotateSpeed={0.52}
+        rotateSpeed={sim.solar && sim.selected ? 0.74 : 0.52}
         onStart={() => {
           track.following = false;
           track.t = 1;
@@ -571,7 +604,9 @@ export default function Scene({
   return (
     <Canvas
       aria-label="三维星空。拖动旋转，滚轮或双指缩放，通过天体图鉴选择观测对象。"
-      frameloop={hidden ? "never" : "always"}
+      frameloop={
+        hidden ? "never" : sim.playing || sim.intro ? "always" : "demand"
+      }
       dpr={[1, [1, 1.25, 1.6, 2][sim.quality]]}
       camera={{
         fov: 26,

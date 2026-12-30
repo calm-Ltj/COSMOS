@@ -1,5 +1,78 @@
 import { ChevronUp } from "lucide-react";
+import { useReducer } from "react";
+import { invalidate } from "@react-three/fiber";
 import type { Sim } from "./sim";
+import type { Vector3 } from "three";
+
+// Distant observer approximation. Rotate the illuminated limb towards the Sun.
+export function showPhase(sun: Vector3) {
+  const label = document.getElementById("lit-fraction");
+  const disk = document.getElementById("lit-disk");
+  if (!label || !disk) return;
+  const percent = Math.round(50 * (1 + sun.z)) + "%";
+  if (label.textContent !== percent) label.textContent = percent;
+  const arc = Math.abs(9 * sun.z).toFixed(2);
+  const shape = `M0 -9A9 9 0 0 1 0 9A${arc} 9 0 0 ${sun.z > 0 ? 1 : 0} 0 -9Z`;
+  if (disk.getAttribute("d") !== shape) disk.setAttribute("d", shape);
+  disk.style.transform = `rotate(${Math.atan2(-sun.y, sun.x).toFixed(3)}rad)`;
+}
+
+export function LightDial({ sim, refresh }: { sim: Sim; refresh: () => void }) {
+  const orbit = sim.sunAngle === null;
+  const [, update] = useReducer((n) => n + 1, 0);
+  return (
+    <details className="lightDial glass">
+      <summary aria-label="调整光照">
+        <svg width="22" height="22" viewBox="-11 -11 22 22" aria-hidden="true">
+          <circle r="9" fill="#1b243b" stroke="#ffe0a766" />
+          <path id="lit-disk" fill="currentColor" />
+        </svg>
+        <span>{orbit ? "日照" : "亮面"}</span>
+        <b id="lit-fraction" />
+      </summary>
+      <div>
+        <label>
+          光源偏转 <span>{orbit ? "自动" : sim.sunAngle + "°"}</span>
+          <input
+            type="range"
+            min="-180"
+            max="180"
+            disabled={orbit}
+            value={sim.sunAngle ?? 0}
+            aria-valuetext={(sim.sunAngle ?? 0) + "°"}
+            onChange={(e) => {
+              sim.sunAngle = e.currentTarget.valueAsNumber;
+              update();
+              invalidate();
+            }}
+          />
+        </label>
+        <button
+          aria-pressed={orbit}
+          onClick={() => {
+            sim.sunAngle = orbit ? 0 : null;
+            refresh();
+          }}
+        >
+          跟随太阳
+        </button>
+        <button
+          onClick={() => {
+            sim.sunAngle = 0;
+            refresh();
+          }}
+        >
+          复原
+        </button>
+        <p>
+          {orbit
+            ? "按太阳系模型中的当前位置照明。"
+            : "拖动星球换视角，滑动调整光向。"}
+        </p>
+      </div>
+    </details>
+  );
+}
 export const presets = ["经典视角", "俯视", "侧视"] as const;
 export function ViewDial({
   sim,

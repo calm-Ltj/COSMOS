@@ -14,7 +14,7 @@ void main(){
  vec2 v=(p-.5)*2.;
  float r=length(v);
  if(r>1.) discard;
- float phi=.032*sin(time*.06)/(r+.32)+layer*.014;
+ float phi=.049*sin(time*.08)/(r+.32)+layer*.014;
  if(variant==1.) phi+=.36*log(.2+r);
  if(variant==2.) phi-=.62*log(.2+r);
  v=mat2(cos(phi),-sin(phi),sin(phi),cos(phi))*v;
@@ -37,12 +37,19 @@ void main(){
    col*=mix(vec3(.12,.32,.53),vec3(.65,1.,1.21),outer)*(.36+1.13*grain);
    col+=vec3(.57,.095,.23)*knots*outer;
  }else{
-   col*=1.-.44*dust;
-   col+=vec3(.48,.09,.16)*outer*knots;
+   // Resolve cool, luminous arms against the dark inter-arm dust.
+   float ribbon=smoothstep(.15,.71,r+.24*(grain-.5));
+   col*=mix(vec3(1.05,.9,1.04),vec3(.94,.89,1.38),ribbon);
+   col*=1.-.69*dust;
+   col+=vec3(.28,.08,.48)*outer*pow(f.b,2.8)*grain;
+   col+=vec3(.11,.29,.6)*smoothstep(.48,.94,map.r)*outer*f.b*f.b;
+   float pulse=.8+.2*sin(time*.52+24.*map.r+8.*r);
+   col+=vec3(1.05,.1,.42)*outer*knots*pulse;
+   col+=vec3(.075,.13,.48)*outer*pow(f.b,3.)*(1.-dust);
  }
  float bar=length(mat2(.92,-.392,.392,.92)*v*vec2(.64,1.65));
  float center=mix(r,bar,variant==0.?.76:0.);
- col+=vec3(1.,.59,.32)*exp(-center*15.)*(variant==0.?.76:.28);
+ col+=vec3(1.,.53,.34)*exp(-center*15.)*(variant==0.?.76:.28);
  col+=vec3(1.,.89,.78)*exp(-r*62.)*2.2;
  col*=1.-smoothstep(.78,1.,r);
  if(layer!=0.)col*=.13*mist*smoothstep(.18,.64,grain);
@@ -54,17 +61,24 @@ varying vec2 p;
 uniform sampler2D cloud;
 uniform float time,mist;
 void main(){
- vec3 dust=texture2D(cloud,p*.976+.012+.01*sin(time*.024)).rgb;
- vec3 c=vec3(.0015,.0026,.008)+pow(dust,vec3(1.83))*mist*.96;
+ // Two mirrored layers slip past each other as the observer turns.
+ vec3 forward=-vec3(viewMatrix[0].z,viewMatrix[1].z,viewMatrix[2].z);
+ vec2 offset=forward.xy*.21+vec2(.18,-.05)*(1.+forward.z);
+ vec2 uv=p*.976+.012+.013*sin(time*.04)+offset;
+ vec3 dust=texture2D(cloud,1.-abs(mod(uv,2.)-1.)).rgb;
+ vec2 farUV=.94-.87*p+.06*offset+vec2(.016*cos(time*.035),.012*sin(time*.031));
+ vec3 haze=texture2D(cloud,farUV).rgb;
+ vec3 c=vec3(.0012,.0022,.007)+mist*(pow(dust,vec3(1.84))+vec3(.32,.19,.52)*pow(haze,vec3(1.8)));
  gl_FragColor=vec4(c,1.);
  #include <colorspace_fragment>
 }`;
 const pointVertex = `
 attribute vec4 seed;
-uniform float time,scale;
+uniform float time,scale,flight;
 uniform bool background;
 varying vec3 tint;
 varying float lum, flare;
+varying vec2 trail;
 void main(){
  vec3 pos=position;
  float r=length(pos.xy);
@@ -79,20 +93,33 @@ void main(){
  gl_PointSize=max(1.,s*scale*clamp((background?100.:26.)/(-mv.z),.4,6.));
  tint=mix(vec3(.41,.66,1.),vec3(.96,.98,1.),seed.y);
  if(seed.y>.84||(!background&&r<2.4))tint=vec3(1.,.64,.37);
- lum=seed.z*(.82+.18*sin(seed.w+time*(.48+seed.y)));
+ lum=seed.z*(.83+.17*sin(seed.w+time*(.48+seed.y)));
+ trail=vec2(0.);
+ if(background && flight>0. && flare<.5 && seed.z>.58){
+   trail=flight*mv.xy/max(.01,-mv.z)*vec2(1.,-1.)*17.;
+   gl_PointSize*=1.+length(trail);
+ }
 }`;
 const pointFragment = `
 varying vec3 tint;
 varying float lum, flare;
+varying vec2 trail;
 uniform float fade;
 void main(){
- vec2 p=abs(gl_PointCoord-.5)*2.;
+ vec2 p=gl_PointCoord*2.-1.;
+ float stretch=length(trail);
+ if(stretch>.001){
+   vec2 axis=trail/stretch;
+   p=vec2(dot(p,axis),dot(p,vec2(-axis.y,axis.x))*(1.+stretch));
+ }
+ p=abs(p);
  float d=length(p);
  if(d>1.)discard;
  float l=exp(-5.*d*d)+max(0.,1.-d)*.14;
  if(flare>.5){
   float rays=exp(-min(p.x,p.y)*74.)*pow(1.-d,2.);
-  l=exp(-500.*d*d)*2.+.28*exp(-8.*d)+rays*.49;
+  float spikes=exp(-abs(p.x-p.y)*77.)*exp(-6.*d);
+  l=exp(-500.*d*d)*2.+.28*exp(-8.*d)+rays*.53+.3*spikes;
  }
  gl_FragColor=vec4(tint,l*lum*fade);
 }`;
@@ -155,6 +182,7 @@ function Stars({ sim, bg = false }: { sim: Sim; bg?: boolean }) {
     () => ({
       time: { value: 0 },
       scale: { value: 1 },
+      flight: { value: 0 },
       background: { value: bg },
       fade: { value: 1 },
     }),
@@ -164,6 +192,7 @@ function Stars({ sim, bg = false }: { sim: Sim; bg?: boolean }) {
     const u = mat.current.uniforms;
     u.time.value = sim.t;
     u.scale.value = gl.getPixelRatio() * Math.max(0.83, size.height / 940);
+    u.flight.value = sim.low ? 0 : sim.flight;
     u.fade.value = bg ? 1 : sim.fade;
   });
   return (

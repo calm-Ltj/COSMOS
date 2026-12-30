@@ -1,12 +1,15 @@
 import { useState, useRef, useEffect, useReducer } from "react";
 import { createRoot } from "react-dom/client";
+import { invalidate } from "@react-three/fiber";
 import {
   EyeOff,
   Eye,
   Settings,
   Search,
   BookOpen,
-  ChevronUp,
+  Mouse,
+  Move,
+  MousePointer2,
   ArrowUpRight,
   X,
   SkipBack,
@@ -28,12 +31,12 @@ import {
   RotateCcw,
 } from "lucide-react";
 import Scene from "./Scene";
-import { ViewDial } from "./ViewDial";
+import { LightDial, ViewDial } from "./ViewDial";
 import {
   initSim,
-  save,
   chapters,
   chapterSeconds,
+  tourLength,
   setQuality,
   qualityNames,
   places,
@@ -45,10 +48,14 @@ import { type Filter, byId, catalog as entries } from "./catalog";
 import { Catalog, Options, Detail, About, Close, type Toggle } from "./Panels";
 import { ambient, cue, soundScene } from "./audio";
 import "@fontsource-variable/outfit/index.css";
-import "@fontsource/orbitron/latin-700.css";
 import "./style.css";
 import { Exhibits, Starlight } from "./Observatory";
 import "./observatory.css";
+
+const duration = Math.round(tourLength);
+const tourDuration = [Math.floor(duration / 60), duration % 60]
+  .map((n) => String(n).padStart(2, "0"))
+  .join(":");
 
 type Panel = "" | "目录" | "关于" | "设置" | "详情" | "导航";
 function App() {
@@ -98,18 +105,10 @@ function App() {
   const catalogScroll = useRef(0);
   const [layers, setLayers] = useState(false);
   const film = sim.intro || sim.tour;
-  const [hint, setHint] = useState(sim.intro);
-  useEffect(() => {
-    if (!film && hint) {
-      const timeout = setTimeout(() => setHint(false), 5500);
-      return () => clearTimeout(timeout);
-    }
-  }, [film, hint]);
   const selected = film ? undefined : byId[sim.selected];
   const wasPlaying = useRef(sim.playing);
   function advance(i: number) {
     if (i < 0 || i >= chapters.length) {
-      if (sim.intro) save("visited", "1");
       sim.tour = sim.intro = false;
       sim.playing = wasPlaying.current;
       sim.holdCamera = false;
@@ -139,7 +138,6 @@ function App() {
   }
   function replay() {
     sim.study = false;
-    setHint(false);
     wasPlaying.current = sim.playing;
     sim.intro = true;
     sim.introTime = 0;
@@ -217,6 +215,7 @@ function App() {
     sim.later = false;
     sim.cloudOffset = 0;
     sim.study = false;
+    sim.sunAngle = 0;
     sim.focusStart = sim.t;
     sim.clean = false;
     sim.preset = 0;
@@ -250,6 +249,10 @@ function App() {
   function homeView() {
     if (sim.solar) solarView();
     else reset();
+  }
+  function resetView() {
+    if (selected) changeView(0);
+    else homeView();
   }
   function close() {
     if (panel === "详情" && sim.storm) observeStorm(false);
@@ -304,6 +307,13 @@ function App() {
         return;
       }
       if (e.key === "Escape") {
+        const light =
+          document.querySelector<HTMLDetailsElement>(".lightDial[open]");
+        if (light) {
+          light.open = false;
+          light.querySelector("summary")?.focus();
+          return;
+        }
         if (layers) {
           setLayers(false);
           return;
@@ -354,7 +364,7 @@ function App() {
           break;
         case "r":
         case "R":
-          homeView();
+          resetView();
           break;
         case "=":
         case "+":
@@ -376,6 +386,7 @@ function App() {
           sim.yaw += 0.09;
           break;
       }
+      if (sim.yaw || sim.pitch || sim.zoom !== 1) invalidate();
     };
     const fullscreen = () => screen(!!document.fullscreenElement);
     const motion = () => {
@@ -419,6 +430,32 @@ function App() {
     [Cloudy, "nebula", "星云"],
     [Orbit, "orbits", "轨道"],
   ] as const;
+  const atlasButton = (
+    <button
+      aria-label="天体图鉴"
+      className="book"
+      onClick={() =>
+        catalog(
+          query || catalogScroll.current
+            ? filter
+            : sim.solar
+              ? "太阳系"
+              : "全部",
+        )
+      }
+    >
+      <BookOpen size={20} />
+      <span className="bookLabel">天体图鉴</span>
+      <span className="count">
+        {
+          entries.filter(
+            (o) => !sim.solar || o.kind === "太阳系" || o.id === "sun",
+          ).length
+        }
+      </span>
+      <ArrowUpRight size={16} />
+    </button>
+  );
   const openOverview = () => (sim.solar ? catalog("太阳系") : aim("mw"));
   return (
     <main
@@ -433,6 +470,9 @@ function App() {
         if ((e.target as HTMLElement).closest("button")) cue("tap");
       }}
       onPointerDown={(e) => {
+        const light =
+          document.querySelector<HTMLDetailsElement>(".lightDial[open]");
+        if (light && !light.contains(e.target as Node)) light.open = false;
         if (!(e.target as HTMLElement).closest(".layers")) setLayers(false);
         if (!(e.target as HTMLElement).closest(".speed")) menu(false);
         if (!(e.target as HTMLElement).closest(".views")) setViews(false);
@@ -445,6 +485,7 @@ function App() {
           if (selected) {
             sim.quick = true;
             sim.action++;
+            invalidate();
           }
         }}
       >
@@ -514,6 +555,18 @@ function App() {
                 <button onClick={toggleSound} aria-pressed={sound}>
                   声音 {sound ? "开" : "关"}
                 </button>
+              </div>
+              <div className="chapterLinks" role="group" aria-label="导览章节">
+                {chapters.map(([, title], i) => (
+                  <button
+                    key={title}
+                    onClick={() => advance(i)}
+                    aria-current={i === sim.chapter ? "step" : undefined}
+                  >
+                    <span>{String(i + 1).padStart(2, "0")}</span>
+                    {title}
+                  </button>
+                ))}
               </div>
               {sim.holdCamera && (
                 <button className="resume glass" onClick={toggleTour}>
@@ -596,7 +649,7 @@ function App() {
               <section className="intro" key={String(sim.solar)}>
                 <div className="eyebrow">
                   <svg
-                    width="64"
+                    width="46"
                     height="16"
                     viewBox="0 0 64 16"
                     fill="currentColor"
@@ -618,8 +671,8 @@ function App() {
                 </h1>
                 <p>
                   {sim.solar
-                    ? "从水星到海王星，八颗行星沿各自的轨道，环绕同一颗恒星运行。"
-                    : "太阳系坐落在银河系的一条小旋臂上。仰望夜空，群星汇成一道朦胧的光带。"}
+                    ? "从水星到海王星，八颗行星沿各自的轨道绕太阳运行。越靠近太阳的行星，公转周期越短。"
+                    : "太阳系位于银河系的一条小旋臂上。从地球望去，星盘中的群星汇成一道朦胧的光带。"}
                 </p>
                 <div className="sub">
                   <div>
@@ -636,9 +689,13 @@ function App() {
                   </div>
                 </div>
                 <div className="destinations">
-                  <button className="journey" onClick={() => advance(0)}>
+                  <button
+                    className="journey"
+                    aria-label="宇宙之旅"
+                    onClick={() => advance(0)}
+                  >
                     <Play fill="currentColor" size={15} />
-                    宇宙之旅
+                    宇宙之旅 <small>{tourDuration}</small>
                   </button>
                   <button className="more" onClick={openOverview}>
                     {sim.solar ? "太阳系图鉴" : "星系档案"}{" "}
@@ -682,7 +739,11 @@ function App() {
                       {byId[id].name}
                     </button>
                     <small>
-                      {byId[id].en} · {byId[id].type}
+                      <img alt="" src={"/exhibits/" + id + ".jpg"} />
+                      <span>
+                        {byId[id].en} · {byId[id].type}
+                      </span>
+                      <b>{Object.entries(byId[id].stats)[0].join("　")}</b>
                     </small>
                   </div>
                 ))}
@@ -736,14 +797,20 @@ function App() {
                 <button
                   title="放大 (+)"
                   aria-label="放大"
-                  onClick={() => (sim.zoom *= 0.8)}
+                  onClick={() => {
+                    sim.zoom *= 0.8;
+                    invalidate();
+                  }}
                 >
                   <Plus />
                 </button>
                 <button
                   title="缩小 (-)"
                   aria-label="缩小"
-                  onClick={() => (sim.zoom *= 1.25)}
+                  onClick={() => {
+                    sim.zoom *= 1.25;
+                    invalidate();
+                  }}
                 >
                   <Minus />
                 </button>
@@ -751,45 +818,50 @@ function App() {
                 <button
                   title="重置视角 (R)"
                   aria-label="重置视角"
-                  onClick={homeView}
+                  onClick={resetView}
                 >
                   {selected ? <RotateCcw /> : <Scan />}
                 </button>
               </div>
             )}
+            {panel === "详情" &&
+              selected &&
+              selected.id in solarPlaces &&
+              selected.id !== "sun" &&
+              !sim.clean &&
+              !sim.storm && (
+                <LightDial key={selected.id} sim={sim} refresh={render} />
+              )}
             {!selected && (
               <Exhibits
                 key={sim.solar ? "solar-strip" : "galaxy-strip"}
                 solar={sim.solar}
                 choose={aim}
+                atlas={atlasButton}
               />
             )}
             <footer>
-              <button
-                aria-label="天体图鉴"
-                className="book"
-                onClick={() =>
-                  catalog(
-                    query || catalogScroll.current
-                      ? filter
-                      : sim.solar
-                        ? "太阳系"
-                        : "全部",
-                  )
-                }
-              >
-                <BookOpen size={20} />
-                <span className="bookLabel">天体图鉴</span>
-                <span className="count">
-                  {
-                    entries.filter(
-                      (o) =>
-                        !sim.solar || o.kind === "太阳系" || o.id === "sun",
-                    ).length
-                  }
-                </span>
-                <ChevronUp size={15} />
-              </button>
+              {selected ? (
+                atlasButton
+              ) : (
+                <>
+                  <div className="compactBook">{atlasButton}</div>
+                  <div className="gestures">
+                    <span>
+                      <Move size={15} />
+                      拖动旋转
+                    </span>
+                    <span>
+                      <Mouse size={16} />
+                      滚轮缩放
+                    </span>
+                    <span>
+                      <MousePointer2 size={15} />
+                      点击探索
+                    </span>
+                  </div>
+                </>
+              )}
               {!sim.storm && (
                 <ViewDial
                   open={views}
@@ -799,13 +871,6 @@ function App() {
                 />
               )}
               <div className="center">
-                {hint && !selected && !panel && (
-                  <div className="quickGuide">
-                    {matchMedia("(pointer:coarse)").matches
-                      ? "拖动旋转　双指缩放　轻触探索"
-                      : "拖动旋转　·　滚轮缩放　·　点击探索"}
-                  </div>
-                )}
                 <div className="dock">
                   <button
                     className="play"
@@ -978,7 +1043,7 @@ function App() {
                     </p>
                     <button className="related" onClick={replay}>
                       <RotateCcw size={16} />
-                      重播开场
+                      播放开场
                     </button>
                   </>
                 ) : panel === "关于" ? (

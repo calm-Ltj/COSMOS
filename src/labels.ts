@@ -17,7 +17,7 @@ export function startLabels(w: number, h: number, sim: Sim) {
     wide
       ? {
           x: 0,
-          y: h * 0.42,
+          y: h * 0.39,
           w: w * 0.06 + Math.min(387, w * 0.34),
           h: Math.min(235, h * 0.32),
         }
@@ -31,14 +31,27 @@ export function startLabels(w: number, h: number, sim: Sim) {
       x: w / 2,
       y: h,
       w: w / 2,
-      h: h < 541 ? 58 : h < 660 ? 78 : phone ? 156 : Math.min(254, h * 0.245),
+      h: wide
+        ? Math.max(195, Math.min(302, h * 0.285))
+        : h < 541
+          ? 58
+          : h < 660
+            ? 78
+            : phone
+              ? 156
+              : Math.min(254, h * 0.245),
     },
-    { x: w - w * 0.04 - 22, y: phone ? h * 0.76 : h / 2, w: 43, h: 104 },
+    {
+      x: w - w * 0.04 - 22,
+      y: phone ? h * 0.76 : wide ? h * 0.39 : h / 2,
+      w: 43,
+      h: 104,
+    },
   );
   if (!sim.solar)
     occupied.push({
-      x: w * (wide ? 0.642 : phone ? 0.5 : 0.555),
-      y: h * (wide ? 0.477 : phone ? 0.349 : 0.425),
+      x: w * (wide ? 0.659 : phone ? 0.5 : 0.555),
+      y: h * (wide ? 0.413 : phone ? 0.349 : 0.425),
       w: Math.min(95, w * 0.092),
       h: w < 720 ? 25 : 45,
     });
@@ -59,7 +72,7 @@ export function placeLabel(
   const pad = sim.solar
     ? Math.max(4, radius * (id === "saturn" ? 2 : 1) - 6)
     : 0;
-  const half = byId[id].name.length * (compact ? 6.7 : 7.6) + 5;
+  const half = Math.max(22, byId[id].name.length * (compact ? 6.7 : 7.6)) + 7;
   const left = (compact
     ? ["proxima", "vega", "moon", "sirius"]
     : ["proxima", "vega", "betel", "moon"]
@@ -84,7 +97,7 @@ export function placeLabel(
       x: x + u * dx,
       y: y + v * rise,
       w: half + 3,
-      h: compact ? 13 : 18,
+      h: compact ? 13 : 21,
     };
     if (
       label.x < label.w + 5 ||
@@ -115,7 +128,7 @@ export function placeLabel(
   el.style.setProperty("--rise", rise + "px");
   el.style.setProperty(
     "--info",
-    Math.max(94 - x, Math.min(w - x - 94, infoX)) + "px",
+    Math.max(130 - x, Math.min(w - x - 130, infoX)) + "px",
   );
   el.classList.toggle("crowded", !chosen);
   el.classList.toggle("above", y > h * 0.6);
