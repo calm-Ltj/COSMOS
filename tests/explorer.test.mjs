@@ -27,11 +27,14 @@ test("图鉴筛选、键盘搜索、天体档案和手机抽屉", async (t) => {
   const search = page.getByRole("textbox");
   page.setDefaultTimeout(12000);
   await page.goto(server.resolvedUrls.local[0]);
+  await click("3D 星图");
   await click("下一组天体");
   await click("上一组天体");
   await click("探索地球");
   await click("返回太阳系");
-  await click("COSMOS");
+  await click("返回首页");
+  await click("3D 星图");
+  await page.locator(".intro").waitFor();
   assert.equal(await page.locator(".intro").count(), 1);
   assert.equal(await page.locator(".intro h1").innerText(), "银河系");
   await click("图层");

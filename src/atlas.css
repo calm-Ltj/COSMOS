@@ -5,7 +5,7 @@
   color-scheme: dark;
   --ink: #f7f9ff;
   --muted: #bbc5de;
-  --ice: #b5baff;
+  --ice: #a2d7f8;
   --line: 1px solid #cad5ff29;
   font:
     16px/1.75 "Outfit Variable",
@@ -166,7 +166,7 @@ article {
   margin-top: 22px;
   font-weight: 600;
   color: #10142d;
-  background: linear-gradient(110deg, #d5e2ff, #b4acff);
+  background: #b3dcf6;
   border-radius: 30px;
   padding-inline: 24px;
 }
@@ -180,12 +180,16 @@ small {
   letter-spacing: 0.09em;
 }
 h1 {
+  font-family:
+    "Source Han Serif SC", "Songti SC", "Noto Serif CJK SC", "STZhongsong",
+    "SimSun", serif;
   font-size: clamp(32px, 2.7vw, 48px);
   line-height: 1.25;
   letter-spacing: 0.06em;
   margin: 10px 0 24px;
 }
 h1 span {
+  font-family: "Outfit Variable", sans-serif;
   display: block;
   font-size: 15px;
   letter-spacing: 0.16em;
@@ -213,6 +217,8 @@ dt {
   font-size: 13px;
 }
 dd {
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
   margin: 4px 0 0;
 }
 .fact {
@@ -276,4 +282,19 @@ dd {
   nav {
     flex-direction: row;
   }
+}
+
+.references {
+  display: flex;
+  gap: 10px 20px;
+  flex-wrap: wrap;
+  font-size: 14px;
+}
+.research .note {
+  font-size: 13px;
+  color: #a8bdd4;
+}
+.reading h3 {
+  font-size: 19px;
+  letter-spacing: 0.05em;
 }

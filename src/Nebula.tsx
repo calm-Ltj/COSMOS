@@ -1,3 +1,5 @@
+import { useRef } from "react";
+import { useFrame } from "@react-three/fiber";
 import { useTexture } from "@react-three/drei";
 import * as T from "three";
 import type { Sim } from "./sim";
@@ -49,7 +51,32 @@ function filamentFragment(orion: boolean) {
   return (
     volume(orion) +
     `
- uniform sampler2D image;
+ uniform sampler2D image,noiseMap;
+ uniform float time;
+ // Intersect the cloud along the fixed viewing axis. Different depths
+ // advect independently, leaving the measured stellar positions intact.
+ vec3 gasLight(vec2 xy,vec3 color,float luminosity){
+   vec3 lo=vec3(0.);
+   float through=1.;
+   float r=length(xy);
+   vec2 radial=xy/max(.01,r);
+   float t=time*.16;
+   for(int i=0;i<LAYERS;i++){
+     float z=(float(i)+.5)/float(LAYERS)-.5;
+     float depthFalloff=max(0.,1.-3.7*z*z-r*r*.48);
+     vec2 flow=${orion ? "vec2(sin(2.7*z+t+xy.y*3.),cos(t*.7+xy.x*4.-z))*.055" : "radial*(.10*sin(t+z*3.-r*4.)+.04*cos(t*.8-r*21.))"};
+     vec2 v=xy*(.39+.21*z)+vec2(z*.45,-z*.62)+flow;
+     float broad=texture2D(noiseMap,.5+.46*sin(v*3.1)).r;
+     float fine=texture2D(noiseMap,.5+.47*sin(v.yx*8.2+broad*.85+z)).r;
+     float ridge=pow(max(0.,1.-abs(broad+.24*fine-.62)*3.2),3.);
+     float dust=depthFalloff*(.26*broad+.45*fine+.8*ridge);
+     float optical=1.-exp(-dust*2.25/float(LAYERS));
+     vec3 glow=mix(color,${orion ? "vec3(1.,.46,.36)" : "vec3(.19,.57,.98)"},.32+.35*z);
+     lo+=through*optical*glow*(.48+ridge+.55*luminosity);
+     through*=1.-optical;
+   }
+   return lo+through*color;
+ }
  varying vec2 st;
  varying float facing;
  void main(){
@@ -57,8 +84,20 @@ function filamentFragment(orion: boolean) {
   float light=max(rgb.r,max(rgb.g,rgb.b));
   vec3 low=textureLod(image,st,3.).rgb;
   vec3 col=mix(vec3(light),rgb,1.36)+.73*(rgb-low);
-  col*=.78+.14*light;
-  gl_FragColor=vec4(max(col-.027,0.),feather(st)*facing*(.91-.21*smoothstep(.74,1.,light)));
+  vec2 q=st*2.-1.;
+  vec3 volumeColor=gasLight(q,max(col,vec3(0.)),light);
+  // Cold foreground material obscures the bright background. Preserve
+  // sharp stars and dark lanes instead of raising every pixel equally.
+  float filament=texture2D(noiseMap,st*.73+.12+.013*vec2(sin(time*.18),cos(time*.13))).r;
+  float knots=texture2D(noiseMap,.5+.4*sin(5.*q+filament)).r;
+  float darkLane=smoothstep(.39,.74,filament*.8+knots*.43)*(1.-smoothstep(.3,.95,light));
+  col=mix(col,volumeColor,.86)*(.68+.15*light);
+  col*=1.-.65*darkLane;
+  col+=.4*max(rgb-low,vec3(0.));
+  float fringe=smoothstep(.3,.9,length(q));
+  float coverage=mix(1.,smoothstep(.13,.67,filament*.63+knots*.48),fringe);
+  ${orion ? "" : "float wave=length(q*vec2(1.,1.45)); col+=vec3(.12,.29,.5)*exp(-wave*4.)*pow(.5+.5*cos(42.*wave-time*2.2),4.);"}
+  gl_FragColor=vec4(max(col-.027,0.),coverage*feather(st)*facing*(.91-.21*smoothstep(.74,1.,light)));
  }`
   );
 }
@@ -80,7 +119,7 @@ function gas(orion: boolean, amount: number) {
  float star=step(.9978,s.z);
  col=max(mix(vec3(light),col,1.3)-.029,vec3(0.));
  float blur=mix(1.72,1.,facing);
- float weight=feather(st)*mix(.42,.055,facing)*(.44+.52*light)*(1.-a*a)/(blur*blur);
+ float weight=feather(st)*mix(.42,.096,facing)*(.44+.52*light)*(1.-a*a)/(blur*blur);
  diameter=${Math.sqrt(((orion ? 28 : 16) * 13) / amount).toFixed(5)}*(.75+abs(a)*.7)*blur;
  if(star>.5){
   p.z=cos(s.x*40.)*1.4;
@@ -93,6 +132,11 @@ function gas(orion: boolean, amount: number) {
 }
 
 export function Nebula({ sim, orion }: { sim: Sim; orion: boolean }) {
+  const mat = useRef<T.ShaderMaterial>(null!);
+  const noiseMap = useTexture("/cloud.webp");
+  useFrame(() => {
+    mat.current.uniforms.time.value = sim.t - sim.focusStart;
+  });
   const map = useTexture(
     orion ? "/assets/nebulae/orion.webp" : "/assets/nebulae/crab.webp",
   );
@@ -135,9 +179,16 @@ export function Nebula({ sim, orion }: { sim: Sim; orion: boolean }) {
       <mesh renderOrder={2} frustumCulled={false}>
         <planeGeometry args={[1, 1, sim.low ? 70 : 128, sim.low ? 52 : 96]} />
         <shaderMaterial
+          key={sim.quality}
+          ref={mat}
+          defines={{ LAYERS: [4, 6, 9, 13][sim.quality] }}
           vertexShader={filamentVertex(orion)}
           fragmentShader={filamentFragment(orion)}
-          uniforms={{ image: { value: map } }}
+          uniforms={{
+            image: { value: map },
+            noiseMap: { value: noiseMap },
+            time: { value: 0 },
+          }}
           transparent
           depthWrite={false}
           side={T.DoubleSide}

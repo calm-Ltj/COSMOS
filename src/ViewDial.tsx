@@ -1,4 +1,4 @@
-import { ChevronUp } from "lucide-react";
+import { ChevronUp, Sun, SunMoon } from "lucide-react";
 import { useReducer } from "react";
 import { invalidate } from "@react-three/fiber";
 import type { Sim } from "./sim";
@@ -21,66 +21,87 @@ export function LightDial({ sim, refresh }: { sim: Sim; refresh: () => void }) {
   const orbit = sim.sunAngle === null;
   const [, update] = useReducer((n) => n + 1, 0);
   return (
-    <details className="lightDial glass">
-      <summary aria-label="调整光照">
-        <svg width="22" height="22" viewBox="-11 -11 22 22" aria-hidden="true">
-          <circle r="9" fill="#1b243b" stroke="#ffe0a766" />
-          <path id="lit-disk" fill="currentColor" />
-        </svg>
-        <span>{orbit ? "日照" : "亮面"}</span>
-        <b id="lit-fraction" />
-      </summary>
-      <div>
-        <label>
-          光源偏转 <span>{orbit ? "自动" : sim.sunAngle + "°"}</span>
-          <input
-            type="range"
-            min="-180"
-            max="180"
-            disabled={orbit}
-            value={sim.sunAngle ?? 0}
-            aria-valuetext={(sim.sunAngle ?? 0) + "°"}
-            onChange={(e) => {
-              sim.sunAngle = e.currentTarget.valueAsNumber;
-              update();
-              invalidate();
-            }}
-          />
-        </label>
-        <button
-          aria-pressed={orbit}
-          onClick={() => {
-            sim.sunAngle = orbit ? 0 : null;
-            refresh();
-          }}
-        >
-          跟随太阳
-        </button>
-        <button
-          onClick={() => {
-            sim.sunAngle = 0;
-            refresh();
-          }}
-        >
-          复原
-        </button>
-        <p>
-          {orbit
-            ? "按太阳系模型中的当前位置照明。"
-            : "拖动星球换视角，滑动调整光向。"}
-        </p>
-      </div>
-    </details>
+    <div className="lighting">
+      <button
+        className="illumination"
+        aria-label="全貌观察"
+        aria-pressed={sim.fullLight}
+        title="全貌观察用柔光照亮背光区域"
+        onClick={() => {
+          sim.fullLight = !sim.fullLight;
+          refresh();
+          invalidate();
+        }}
+      >
+        {sim.fullLight ? <Sun size={17} /> : <SunMoon size={17} />}
+        全貌观察 <i />
+      </button>
+      {!sim.fullLight && (
+        <details className="lightDial glass">
+          <summary aria-label="调整光照">
+            <svg
+              width="22"
+              height="22"
+              viewBox="-11 -11 22 22"
+              aria-hidden="true"
+            >
+              <circle r="9" fill="#1b243b" stroke="#ffe0a766" />
+              <path id="lit-disk" fill="currentColor" />
+            </svg>
+            <span>{orbit ? "日照" : "亮面"}</span>
+            <b id="lit-fraction" />
+          </summary>
+          <div>
+            <label>
+              光源偏转 <span>{orbit ? "自动" : sim.sunAngle + "°"}</span>
+              <input
+                type="range"
+                min="-180"
+                max="180"
+                disabled={orbit}
+                value={sim.sunAngle ?? 0}
+                aria-valuetext={(sim.sunAngle ?? 0) + "°"}
+                onChange={(e) => {
+                  sim.sunAngle = e.currentTarget.valueAsNumber;
+                  update();
+                  invalidate();
+                }}
+              />
+            </label>
+            <button
+              aria-pressed={orbit}
+              onClick={() => {
+                sim.sunAngle = orbit ? 0 : null;
+                refresh();
+              }}
+            >
+              跟随太阳
+            </button>
+            <button
+              onClick={() => {
+                sim.sunAngle = 0;
+                refresh();
+              }}
+            >
+              复原
+            </button>
+            <p>
+              {orbit
+                ? "按太阳系模型中的当前位置照明。"
+                : "日照方向随时间缓慢变化。拖动调整偏角。"}
+            </p>
+          </div>
+        </details>
+      )}
+    </div>
   );
 }
 export const presets = ["经典视角", "俯视", "侧视"] as const;
 export function ViewDial({
-  sim,
   open,
   expand,
   apply,
 }: {
-  sim: Sim;
   open: boolean;
   expand: () => void;
   apply: (index: number) => void;
@@ -93,40 +114,10 @@ export function ViewDial({
         aria-expanded={open}
         onClick={expand}
       >
-        <svg
-          viewBox="-36 -36 72 72"
-          width="62"
-          height="62"
-          fill="none"
-          aria-hidden="true"
-        >
-          <circle
-            r="30"
-            stroke="#a0bfd8"
-            strokeWidth="4"
-            strokeDasharray=".6 3.327"
-            opacity=".74"
-          />
-          <path
-            d="M0 -34v7 M0 34v-7 M-34 0h7 M34 0h-7"
-            stroke="#abd6ed"
-            strokeWidth="1"
-          />
-          <g id="dial" stroke="var(--ice)" strokeWidth="1">
-            <ellipse id="projection" rx="24" ry="11" />
-            <path d="M0 -22v44" strokeDasharray="2 3" strokeOpacity=".7" />
-            <circle cy="-20" r="2.1" fill="var(--ice)" />
-            <circle r="4" fill="#ecfbff" />
-          </g>
-        </svg>
-        <span>
-          {sim.solar ||
-          (sim.selected && !["mw", "m31", "m33"].includes(sim.selected))
-            ? "相对缩放"
-            : "示意距离"}
-          <ChevronUp size={13} />
-          <strong id="dist">12.90 万光年</strong>
+        <span className="view-label">
+          视角 <ChevronUp size={14} />
         </span>
+        <strong id="dist" />
       </button>
       {open && (
         <div className="viewMenu glass">

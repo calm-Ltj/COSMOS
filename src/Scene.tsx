@@ -13,6 +13,7 @@ import {
   chapterSeconds,
   chapters,
   special,
+  fixedView,
   moonOrbit,
   location,
   places,
@@ -133,6 +134,7 @@ function Universe({ sim, select, advance, refresh, collapsed }: Props) {
       overview: new T.Vector3(),
       wasStorm: false,
       lastEnd: 0,
+      lastAzimuth: 0,
       axis: new T.Vector3(0, 1, 0),
       right: new T.Vector3(1, 0, 0),
       identity: new T.Quaternion(),
@@ -231,6 +233,11 @@ function Universe({ sim, select, advance, refresh, collapsed }: Props) {
     if (sim.intro || sim.playing)
       sim.t += Math.min(dt, 0.12) * (film ? 1 : sim.speed);
     const deep = special(sim.selected);
+    const fixed = fixedView(sim.selected);
+    const sidebar =
+      !film && w > 720 && !collapsed && !sim.clean && sim.selected
+        ? Math.min(544, Math.max(390, w * 0.35))
+        : 0;
     const focus = sim.selected in (sim.solar ? solarPlaces : places);
     const mobile = w <= 720 && h >= w;
     const wide = w >= 960 && h > 540;
@@ -254,7 +261,11 @@ function Universe({ sim, select, advance, refresh, collapsed }: Props) {
         ? (0.65 * h) / Math.max(160, h - drawerHeight - 166)
         : 1;
     const fullDistance = deep
-      ? 26 * Math.max(1, (h / w) * 1.16)
+      ? (fixed ? (sim.selected === "orion" ? 25 : 24) : 26) *
+        Math.max(
+          1,
+          (h / (w - sidebar)) * (sim.selected === "orion" ? 1.52 : 1.15),
+        )
       : focus
         ? r *
           (sim.selected === "saturn"
@@ -269,8 +280,12 @@ function Universe({ sim, select, advance, refresh, collapsed }: Props) {
                 ? 6.55
                 : film
                   ? 8.6
-                  : 6.9) *
-          Math.max(phoneFit, (h / w) * (mobile ? 0.85 : 1.34))
+                  : 6.45) *
+          Math.max(
+            phoneFit,
+            (h / (w - sidebar)) *
+              (mobile ? 0.85 : sim.selected === "saturn" ? 1.12 : 0.92),
+          )
         : d0 * (sim.selected && !film ? 1.29 : 1);
     const end =
       jupiter && sim.storm
@@ -286,11 +301,7 @@ function Universe({ sim, select, advance, refresh, collapsed }: Props) {
         sim.clean || film
           ? 0
           : sim.selected && !mobile
-            ? sim.selected === "saturn"
-              ? Math.min(184, w * 0.15)
-              : jupiter
-                ? Math.min(222, w * 0.196)
-                : Math.min(224, Math.max(156, w * 0.165))
+            ? sidebar / 2
             : !sim.selected
               ? overviewX
               : 0,
@@ -348,7 +359,10 @@ function Universe({ sim, select, advance, refresh, collapsed }: Props) {
       a.direction.copy(a.overview).multiplyScalar(fullDistance);
     }
     location(sim.selected, sim, a.dest).applyMatrix4(plane.current.matrixWorld);
+    const direct =
+      a.id === sim.action && a.t === 1 && focus && !film && sim.solar;
     if (a.id !== sim.action) {
+      sim.manualSpin = 0;
       a.id = sim.action;
       a.resume = 1;
       const inFlight = a.t < 1;
@@ -426,7 +440,11 @@ function Universe({ sim, select, advance, refresh, collapsed }: Props) {
       if (a.following) cam.position.copy(a.direction).add(c.target);
     }
     a.prev.copy(a.dest);
-    if (sim.zoom !== 1 || sim.yaw || sim.pitch) {
+    if (fixed) {
+      sim.zoom = 1;
+      sim.yaw = sim.pitch = 0;
+      if (a.t === 1) cam.position.copy(a.dest).add(a.direction);
+    } else if (sim.zoom !== 1 || sim.yaw || sim.pitch) {
       a.following = false;
       a.t = 1;
       const v = a.v.subVectors(cam.position, c.target).multiplyScalar(sim.zoom);
@@ -475,7 +493,7 @@ function Universe({ sim, select, advance, refresh, collapsed }: Props) {
         a.sx = overviewX * k;
         a.sy = overviewY * k;
       }
-    } else if (sim.tour && !sim.holdCamera) {
+    } else if (sim.tour && !fixed && !sim.holdCamera) {
       c.target.copy(a.dest);
       const f = shot / chapterSeconds;
       const d = end * (reduced.matches ? 1 : 1.02 - f * 0.16);
@@ -495,13 +513,21 @@ function Universe({ sim, select, advance, refresh, collapsed }: Props) {
           .multiplyScalar(T.MathUtils.lerp(a.offset.length(), d, k));
       }
       cam.position.copy(a.v).add(c.target);
-    } else if (sim.tour) {
+    } else if (sim.tour && !fixed) {
       a.offset.subVectors(cam.position, c.target);
       a.resume = reduced.matches ? 1 : 0;
     }
     c.minDistance = deep ? 12 : focus ? r * 2.1 : 1.2;
     cam.setViewOffset(w, h, a.sx, a.sy, w, h);
     c.update();
+    // Dragging turns the surface as well as orbiting the observer. A crater
+    // therefore changes its angle to the Sun even with the clock paused.
+    const azimuth = c.getAzimuthalAngle();
+    if (direct && !jupiter && sim.selected !== "sun") {
+      const delta = azimuth - a.lastAzimuth;
+      sim.manualSpin -= 0.36 * Math.atan2(Math.sin(delta), Math.cos(delta));
+    }
+    a.lastAzimuth = azimuth;
     // Light vectors, projected labels and the renderer need the same camera pose.
     cam.updateMatrixWorld();
     const dist = cam.position.distanceTo(c.target);
@@ -513,27 +539,15 @@ function Universe({ sim, select, advance, refresh, collapsed }: Props) {
           ? (d0 / dist).toFixed(2) + " ×"
           : (dist * 0.5).toFixed(2) + " 万光年";
     if (read && read.textContent !== reading) read.textContent = reading;
-    const dial = document.getElementById("dial");
-    if (dial) {
-      a.normal
-        .set(0, 0, 1)
-        .applyQuaternion(plane.current.quaternion)
-        .applyQuaternion(a.inverse.copy(cam.quaternion).invert());
-      dial.style.transform =
-        "rotate(" + Math.atan2(a.normal.x, a.normal.y) + "rad)";
-      document
-        .getElementById("projection")
-        ?.setAttribute("ry", String(Math.max(1, 24 * Math.abs(a.normal.z))));
-    }
     sim.fade = focus ? T.MathUtils.smoothstep(dist, 1, 16) * 0.88 + 0.12 : 1;
   }, -0.5);
   return (
     <>
       <OrbitControls
         ref={ctrl}
-        enabled={!sim.intro}
+        enabled={!sim.intro && !fixedView(sim.selected)}
         enablePan={false}
-        enableDamping={!reduced.matches}
+        enableDamping={!reduced.matches && !fixedView(sim.selected)}
         dampingFactor={0.12}
         maxDistance={Math.max(68, home(w, h) * 1.8)}
         rotateSpeed={sim.solar && sim.selected ? 0.74 : 0.52}
@@ -603,7 +617,11 @@ export default function Scene({
   }, []);
   return (
     <Canvas
-      aria-label="三维星空。拖动旋转，滚轮或双指缩放，通过天体图鉴选择观测对象。"
+      aria-label={
+        fixedView(sim.selected)
+          ? "深空动态演示，固定视角。"
+          : "三维星空。拖动旋转，滚轮缩放，通过天体图鉴选择观测对象。"
+      }
       frameloop={
         hidden ? "never" : sim.playing || sim.intro ? "always" : "demand"
       }

@@ -32,7 +32,9 @@ void main(){
  vec3 c;
  if(style==0){
    vec3 field=texture2D(base,coord).rgb;
-   float heat=field.g-.48+.73*textureHeat;
+   // Two evolving convection scales and faculae around active regions.
+   float convection=layer(granules,3.8*q+fine*.016+.007*sin(time*.42+p.zxy*17.))-.5;
+   float heat=field.g-.48+.71*textureHeat+.31*convection;
    float rough=.59*fine+.23*grains;
    float spots=spot(p,vec3(-.29,-.08,.96),.047,rough)
      +spot(p,vec3(-.22,-.115,.97),.022,rough)
@@ -42,6 +44,8 @@ void main(){
      +spot(p,vec3(-.3,.19,-.8),.036,rough);
    c=mix(vec3(.58,.103,.009),vec3(1.48,.748,.176),smoothstep(-.42,.59,heat));
    c+=vec3(.28,.224,.12)*grains+vec3(.4,.41,.16)*pow(field.b,2.);
+   float faculae=layer(cloud,p*1.37+.026*eddy+time*.001)-.5;
+   c+=vec3(.46,.3,.1)*smoothstep(.12,.30,faculae)*(.85-mu*.65);
    c*=1.-min(.96,spots);
    // A lower-contrast continuum-like view, with the spot group preserved.
    c=mix(c,vec3(1.,.956,.84)*(.93+.5*textureHeat)*(1.-min(.93,spots)),study);

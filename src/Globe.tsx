@@ -33,7 +33,7 @@ const vertical = new T.Vector3(0, 1, 0);
 const dawn = new T.Vector3(-0.35, 0.88, -0.84);
 const earthFragment = `
 uniform sampler2D base,cloud,night,relief,sea;
-uniform float time,sunrise;
+uniform float time,sunrise,fillLight;
 uniform vec3 sunDirection;
 varying vec3 n,local,eye,localLight;
 varying vec2 coord;
@@ -44,11 +44,16 @@ void main(){
  vec3 L=sunDirection;
  float facing=dot(N,L);
 
-  float day=smoothstep(-.085,.14,facing);
-  float light=day*(.12+.94*pow(max(facing,0.),.65));
-  vec3 c=pow(f,vec3(2.1))*(vec3(.014,.022,.041)+light*1.35);
-   vec2 at=vec2(fract(coord.x+time*.001),coord.y);
+  float day=mix(smoothstep(-.085,.14,facing),1.,fillLight);
+  float light=mix(day*(.12+.94*pow(max(facing,0.),.65)),.94-.32*edge*edge,fillLight);
+  vec3 c=pow(f,vec3(2.1))*(vec3(.032,.046,.072)+light*1.35);
+   // Differential advection and a second, faster high cloud deck.
+   float wind=.0012+.00065*cos(18.*coord.y);
+   vec2 at=vec2(fract(coord.x+time*wind),coord.y);
+   vec2 cirrusUV=vec2(fract(coord.x+.38+time*.0026),coord.y);
    float clouds=textureGrad(cloud,at,dFdx(coord),dFdy(coord)).r;
+   float cirrus=textureGrad(cloud,cirrusUV,dFdx(coord),dFdy(coord)).r;
+   clouds+=.18*cirrus*cirrus*(1.-clouds);
    // Follow sunlight to a spherical cloud shell. Shadows grow at grazing angles.
    vec3 p=normalize(local), east=normalize(vec3(p.z,0.,-p.x)), north=cross(p,east);
    float mu=max(0.,facing);
@@ -62,15 +67,21 @@ void main(){
    float spec=pow(max(0.,dot(H,N)),85.)*ocean*smoothstep(0.,.14,mu);
    float slope=dot(bump,vec2(dot(localLight,east),dot(localLight,north)));
    c*=1.+clamp(slope*1.8,-.38,.38)*day*(1.-ocean);
-   c=c*vec3(.86,1.,1.19)+vec3(.005,.042,.13)*ocean*light+vec3(1.,.87,.68)*spec*(.68+edge);
-   c*=1.-.62*shade*day;
-   float dusk=exp(-abs(facing)*13.);
+   c=c*vec3(.86,1.,1.19)+vec3(.005,.042,.13)*ocean*light+vec3(1.,.87,.68)*spec*(.42+edge)*(1.-fillLight);
+   c*=1.-.60*shade*day*(1.-.87*fillLight);
+   // A short second sample lights the sunward edge of thick cloud banks.
+   float rimCloud=textureGrad(cloud,vec2(fract(at.x+.32*shift.x),at.y+.32*shift.y),dFdx(coord),dFdy(coord)).r;
+   float reliefCloud=clamp(.85*(clouds-rimCloud),-.26,.24)*(1.-fillLight);
+   float dusk=exp(-abs(facing)*13.)*(1.-fillLight);
    vec3 sunlight=mix(vec3(1.,.99,.98),vec3(1.,.42,.16),dusk);
-   c=mix(c,vec3(.002,.006,.015)+sunlight*(light+.1*dusk),clamp(pow(clouds,1.32)*1.3,0.,1.));
+   c=mix(c,vec3(.002,.006,.015)+sunlight*(light*(1.+reliefCloud)+.1*dusk),clamp(pow(clouds,1.32)*1.3,0.,1.));
    vec3 city=texture2D(night,coord).rgb;
    c+=city*city*vec3(3.1,1.82,.74)*(1.-day)*(1.-.65*clouds);
-   c+=vec3(.04,.3,1.)*pow(edge,3.)*(.048+1.86*day);
-   c+=vec3(.79,.96,1.)*pow(edge,10.)*day;
+   // Roll highlights off smoothly so the polar caps retain texture.
+   vec3 highlights=max(c-.63,0.);
+   c=min(c,vec3(.63))+.34*(1.-exp(-highlights/.34));
+   c+=vec3(.04,.3,1.)*pow(edge,3.)*(.048+1.48*day)*(1.-.58*fillLight);
+   c+=vec3(.79,.96,1.)*pow(edge,10.)*day*(1.-.80*fillLight);
    c+=vec3(1.,.25,.042)*pow(edge,3.)*dusk*(.44+sunrise);
 
  gl_FragColor=vec4(c,1.);
@@ -79,12 +90,13 @@ void main(){
 const atmosphere = `
 varying vec3 n,eye;
 uniform vec3 sunDirection,scatter;
-uniform float strength;
+uniform float strength,fillLight;
 void main(){
  vec3 V=normalize(eye), N=normalize(n);
  float depth=clamp(-dot(N,V)/.319,0.,1.);
  vec3 tangent=normalize(N-dot(N,V)*V);
  float light=smoothstep(-.18,.48,dot(tangent,sunDirection));
+ light=mix(light,.57,fillLight);
  float forward=pow(max(0.,dot(-V,sunDirection)),6.);
  gl_FragColor=vec4(scatter*(.04+light*(1.85+2.*forward)),strength*pow(depth,4.));
  #include <colorspace_fragment>
@@ -164,7 +176,7 @@ export function Globe({
   const selected = sim.selected === id;
   const terrain = moon || id === "mercury" || id === "mars";
   const planet = planets[id];
-  const res = selected ? [1024, 1024, 2048, 4096][sim.quality] : 512;
+  const res = selected ? [1024, 2048, 4096, 4096][sim.quality] : 512;
   const jupiter = id === "jupiter" && selected;
   const fragment = isStar
     ? starFragment
@@ -220,6 +232,7 @@ export function Globe({
     sea = water ?? noise;
   const u = useMemo(
     () => ({
+      fillLight: { value: 0 },
       style: { value: stars.indexOf(id) },
       granules: { value: extra ?? noise },
       study: { value: 0 },
@@ -241,8 +254,11 @@ export function Globe({
     }),
     [id, selected, moon, noise, base, extra, cloud, night, relief, sea],
   );
+  const atmosphereMaterial = useRef<T.ShaderMaterial>(null);
+  const ringMaterial = useRef<T.ShaderMaterial>(null);
   const companion = useRef<T.Group>(null);
   const project = useMemo(() => new T.Vector3(), []);
+  const orbitAxis = useMemo(() => new T.Vector3(), []);
   const normal = useMemo(() => new T.Vector3(), []);
   useFrame(({ camera, size }) => {
     const obj = root.current;
@@ -262,7 +278,10 @@ export function Globe({
         : sim.tour && sim.chapter === 0
           ? 1 - T.MathUtils.smoothstep(sim.tourTime, 0.2, 5.4)
           : 0;
+    const elapsed = selected ? sim.t - sim.focusStart : sim.t;
     const sun = uniforms.sunDirection.value as T.Vector3;
+    const fullLight = selected && !film && sim.fullLight;
+    uniforms.fillLight.value = fullLight ? 1 : 0;
     if (!isStar) {
       // Both modes start in world space. Transform once for all material layers.
       if (!selected || (!film && sim.sunAngle === null)) {
@@ -274,14 +293,27 @@ export function Globe({
         else if (jupiter) sun.set(-0.76, 0.45, 0.6);
         else sun.set(-0.84, earth ? 0.34 : 0.42, earth ? 0.42 : 0.68);
         if (sunrise) sun.lerp(dawn, sunrise);
+        // A slowly advancing model Sun preserves a useful opening phase.
+        // The "follow" option above uses the orbit's actual position instead.
+        if (!film && !fullLight) {
+          orbitAxis.set(0, 0, 1).transformDirection(obj.parent!.matrixWorld);
+          sun.applyAxisAngle(orbitAxis, elapsed * (moon ? 0.045 : 0.022));
+        }
         if (!film && sim.sunAngle)
           sun.applyAxisAngle(vertical, T.MathUtils.degToRad(sim.sunAngle));
       }
       sun.transformDirection(camera.matrixWorldInverse);
+      // R3F shallow-copies uniform wrappers. Vectors keep their identity,
+      // but primitive uniforms must be updated on each material.
+      if (atmosphereMaterial.current)
+        atmosphereMaterial.current.uniforms.fillLight.value =
+          uniforms.fillLight.value;
+      if (ringMaterial.current)
+        ringMaterial.current.uniforms.fillLight.value =
+          uniforms.fillLight.value;
       if (selected && !film) showPhase(sun);
     }
     uniforms.study.value = study ? 1 : 0;
-    const elapsed = selected ? sim.t - sim.focusStart : sim.t;
     if (companion.current) {
       const phase = elapsed * 0.042;
       companion.current.position.set(
@@ -292,7 +324,7 @@ export function Globe({
     }
     if (id === "polaris")
       obj.scale.setScalar(1 + 0.065 * Math.sin(elapsed * 1.4));
-    uniforms.time.value = planet || isStar ? elapsed : sim.t;
+    uniforms.time.value = elapsed;
     uniforms.sunrise.value = sunrise;
     if (jupiter) {
       uniforms.time.value =
@@ -303,8 +335,10 @@ export function Globe({
       : planet
         ? planet.phase + elapsed * planet.speed
         : earth
-          ? sim.t * 0.041 - 1.87
+          ? elapsed * 0.041 - 1.87
           : elapsed * (id === "vega" ? 0.23 : 0.043);
+    if (selected && !isStar && !jupiter)
+      surface.current.rotation.y += sim.manualSpin;
     if (jupiter) {
       if (sim.storm && sim.winds) projectWinds(surface.current, camera, size);
       const pin = document.getElementById("storm-pin");
@@ -398,12 +432,13 @@ export function Globe({
           <sphereGeometry
             args={[
               1,
-              sim.selected === id ? 192 : 48,
-              sim.selected === id ? 128 : 32,
+              selected ? (terrain && !sim.low ? 384 : 192) : 48,
+              selected ? (terrain && !sim.low ? 256 : 128) : 32,
             ]}
           />
           <shaderMaterial
             key={selected ? "close" : "orbit"}
+            defines={selected && terrain ? { TERRAIN: 1 } : {}}
             vertexShader={surfaceVertex}
             fragmentShader={fragment}
             uniforms={u}
@@ -417,7 +452,7 @@ export function Globe({
               />
             </group>
           )}
-          {earth && selected && (
+          {earth && selected && !sim.fullLight && (
             <Dust
               sim={sim}
               sun={u.sunDirection.value}
@@ -442,6 +477,7 @@ export function Globe({
           <mesh scale={[1.055, 1.055 * (planet?.pole ?? 1), 1.055]}>
             <sphereGeometry args={[1, 192, 128]} />
             <shaderMaterial
+              ref={atmosphereMaterial}
               uniforms={{
                 scatter: {
                   value: earth
@@ -450,6 +486,7 @@ export function Globe({
                 },
                 strength: { value: earth ? 1 : id === "mars" ? 0.14 : 0.29 },
                 sunDirection: u.sunDirection,
+                fillLight: u.fillLight,
               }}
               side={T.BackSide}
               transparent
@@ -466,6 +503,7 @@ export function Globe({
               args={id === "saturn" ? [1.21, 2.29, 384] : [1.59, 2.07, 384]}
             />
             <shaderMaterial
+              ref={ringMaterial}
               transparent
               depthWrite={false}
               side={T.DoubleSide}
@@ -473,12 +511,13 @@ export function Globe({
               uniforms={{
                 rings: { value: extra ?? noise },
                 sunDirection: u.sunDirection,
+                fillLight: u.fillLight,
               }}
               fragmentShader={id === "saturn" ? ringFragment : narrowRings}
             />
           </mesh>
         )}
-        {id === "saturn" && sim.selected === id && (
+        {id === "saturn" && sim.selected === id && !sim.fullLight && (
           <Dust
             sim={sim}
             texture={extra}

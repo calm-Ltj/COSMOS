@@ -1,7 +1,9 @@
+import Cover from "./Cover";
 import { useState, useRef, useEffect, useReducer } from "react";
 import { createRoot } from "react-dom/client";
 import { invalidate } from "@react-three/fiber";
 import {
+  PanelRightOpen,
   EyeOff,
   Eye,
   Settings,
@@ -34,6 +36,7 @@ import Scene from "./Scene";
 import { LightDial, ViewDial } from "./ViewDial";
 import {
   initSim,
+  fixedView,
   chapters,
   chapterSeconds,
   tourLength,
@@ -51,6 +54,7 @@ import "@fontsource-variable/outfit/index.css";
 import "./style.css";
 import { Exhibits, Starlight } from "./Observatory";
 import "./observatory.css";
+import "./desktop.css";
 
 const duration = Math.round(tourLength);
 const tourDuration = [Math.floor(duration / 60), duration % 60]
@@ -60,6 +64,17 @@ const tourDuration = [Math.floor(duration / 60), duration % 60]
 type Panel = "" | "目录" | "关于" | "设置" | "详情" | "导航";
 function App() {
   const [sim] = useState(initSim);
+  const [cover, setCover] = useState(
+    () =>
+      !sim.selected &&
+      !new URLSearchParams(location.search).has("view") &&
+      matchMedia("(min-width: 960px)").matches,
+  );
+  useEffect(() => {
+    const back = () => location.reload();
+    window.addEventListener("popstate", back);
+    return () => window.removeEventListener("popstate", back);
+  }, []);
   const [, render] = useReducer((n) => n + 1, 0);
   const [panel, setPanel] = useState<Panel>(
       sim.selected && !sim.intro ? "详情" : "",
@@ -106,6 +121,7 @@ function App() {
   const [layers, setLayers] = useState(false);
   const film = sim.intro || sim.tour;
   const selected = film ? undefined : byId[sim.selected];
+  const locked = fixedView(sim.selected);
   const wasPlaying = useRef(sim.playing);
   function advance(i: number) {
     if (i < 0 || i >= chapters.length) {
@@ -215,7 +231,10 @@ function App() {
     sim.later = false;
     sim.cloudOffset = 0;
     sim.study = false;
+    sim.fullLight = false;
     sim.sunAngle = 0;
+    sim.zoom = 1;
+    sim.yaw = sim.pitch = 0;
     sim.focusStart = sim.t;
     sim.clean = false;
     sim.preset = 0;
@@ -293,7 +312,7 @@ function App() {
   }
   useEffect(() => {
     const handle = (e: KeyboardEvent) => {
-      if (e.ctrlKey || e.altKey || e.metaKey) return;
+      if (cover || e.ctrlKey || e.altKey || e.metaKey) return;
       if (sim.tour || sim.intro) {
         if (e.key === "Escape") advance(-1);
         if (sim.tour) {
@@ -347,6 +366,7 @@ function App() {
         return;
       }
       if (sim.clean && e.key === "/") clean(false);
+      if (locked && /^(Arrow.*|[rR+=-])$/.test(e.key)) return;
       switch (e.key) {
         case "/":
           e.preventDefault();
@@ -405,6 +425,39 @@ function App() {
   useEffect(() => {
     box.current?.scrollTo(0, panel === "目录" ? catalogScroll.current : 0);
   }, [panel, selected, filter, query]);
+  if (cover) {
+    function enter(id = "") {
+      history.pushState(null, "", id ? "?body=" + id : "?view=map");
+      setCover(false);
+    }
+    return (
+      <Cover
+        go={(id) => {
+          enter(id);
+          aim(id, true);
+        }}
+        atlas={() => {
+          enter();
+          catalog("全部");
+        }}
+        settings={() => {
+          enter();
+          show("设置");
+        }}
+        about={() => {
+          enter();
+          show("关于");
+        }}
+        tour={() => {
+          enter();
+          advance(0);
+        }}
+        sound={sound}
+        audio={toggleSound}
+        full={full}
+      />
+    );
+  }
   const current =
     panel === "关于"
       ? "关于"
@@ -466,6 +519,7 @@ function App() {
         (film ? " film" : "")
       }
       data-drawer={drawer}
+      data-locked={locked}
       onClickCapture={(e) => {
         if ((e.target as HTMLElement).closest("button")) cue("tap");
       }}
@@ -482,7 +536,7 @@ function App() {
         className="universe"
         inert={panelOpen}
         onDoubleClick={() => {
-          if (selected) {
+          if (selected && !locked) {
             sim.quick = true;
             sim.action++;
             invalidate();
@@ -598,7 +652,11 @@ function App() {
           )}
           <div className="interface" inert={panelOpen || sim.clean}>
             <header className="flex items-center justify-between">
-              <button className="logo" onClick={reset}>
+              <button
+                className="logo"
+                aria-label="返回首页"
+                onClick={() => location.assign(location.pathname)}
+              >
                 <img src="/mark.svg" alt="" />
                 COSMOS
               </button>
@@ -792,7 +850,12 @@ function App() {
                   <span>大红斑</span>
                 </button>
               )}
-            {!panelOpen && (
+            {panel === "详情" && drawer === "peek" && (
+              <button className="reveal" onClick={() => setDrawer("half")}>
+                <PanelRightOpen size={18} /> 显示资料
+              </button>
+            )}
+            {!panelOpen && !locked && (
               <div className="rail glass">
                 <button
                   title="放大 (+)"
@@ -862,12 +925,16 @@ function App() {
                   </div>
                 </>
               )}
-              {!sim.storm && (
+              {selected && !sim.storm && (
+                <span className="sceneCaption">
+                  {locked ? "固定视角　·　动态示意" : "拖动旋转　·　滚轮缩放"}
+                </span>
+              )}
+              {!selected && (
                 <ViewDial
                   open={views}
                   expand={() => setViews(!views)}
                   apply={changeView}
-                  sim={sim}
                 />
               )}
               <div className="center">
@@ -995,6 +1062,7 @@ function App() {
               (panel === "详情" ? "detail" : "")
             }
             aria-hidden={!panel || sim.clean}
+            inert={sim.clean}
             aria-label={panel}
           >
             {panel && (

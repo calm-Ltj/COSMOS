@@ -1,7 +1,8 @@
+import { science } from "./science";
 export const kinds = ["全部", "星系", "恒星", "太阳系", "深空"] as const;
 export type Filter = (typeof kinds)[number];
 export type Body = {
-  id: string;
+  id: keyof typeof science;
   name: string;
   en: string;
   kind: Exclude<Filter, "全部">;
@@ -12,9 +13,10 @@ export type Body = {
   feature: string;
   fact: string;
   related: string[];
+  notes: (typeof science)[keyof typeof science];
 };
 function entry(
-  id: string,
+  id: Body["id"],
   name: string,
   en: string,
   kind: Body["kind"],
@@ -38,6 +40,7 @@ function entry(
     feature,
     fact,
     related,
+    notes: science[id],
   };
 }
 export const catalog = [
@@ -86,7 +89,7 @@ export const catalog = [
     "#92d6ff",
     {
       梅西耶编号: "M33",
-      距地球: "约 270 万光年",
+      距地球: "约 300 万光年",
       星盘直径: "约 5 万光年",
       所在星座: "三角座",
     },
@@ -162,7 +165,7 @@ export const catalog = [
       光谱类型: "M 型",
       表面温度: "约 3,650 K",
       所在星座: "猎户座",
-      距地球: "约数百光年",
+      距地球: "数百光年",
     },
     "猎户座肩部的橙红色亮星。它已经离开主序阶段，外层大幅膨胀。",
     "巨大的对流单元和向外抛出的气体让这颗恒星的亮度随时间变化。",
@@ -252,10 +255,10 @@ export const catalog = [
       平均半径: "约 6,371 km",
       平均日距: "1 AU",
       公转周期: "约 365.25 天",
-      恒星日: "约 23.9 小时",
+      恒星日: "23 时 56 分",
     },
     "我们的家园是太阳系由内向外的第三颗行星，也是目前唯一已知存在生命的天体。",
-    "地壳下方是地幔与地核，液态外核运动产生的磁场延伸到太空。",
+    "分隔昼夜的弧线叫晨昏线。地球自转时，不同地区依次迎来日出和日落。大气会散射阳光，让明暗之间出现一段柔和的过渡。",
     "地轴倾斜使不同纬度接收到的阳光随季节而变化。",
     ["moon", "sun"],
   ),
@@ -267,7 +270,7 @@ export const catalog = [
     "天然卫星",
     "#ced4df",
     {
-      平均半径: "约 1,740 km",
+      平均半径: "约 1,737 km",
       平均地月距离: "约 38.44 万 km",
       绕地周期: "约 27.3 天",
       月相周期: "约 29.5 天",
@@ -310,7 +313,7 @@ export const catalog = [
     },
     "木星是太阳系中最大的行星，主要由氢和氦组成。",
     "相邻纬度的强风朝着不同方向吹动，令云层呈现出明暗相间的条纹。",
-    "著名的大红斑是一场持续了至少数百年的巨大风暴。",
+    "大红斑是一场巨大的反气旋风暴，天文学家已连续追踪它超过 150 年。",
     ["saturn", "earth"],
   ),
   entry(
@@ -515,7 +518,15 @@ export function searchCatalog(query: string, filter: Filter = "全部") {
   if (!term) return family;
   return family
     .filter((b) =>
-      [b.name, b.en, b.kind, b.type, ...Object.values(b.stats)]
+      [
+        b.name,
+        b.en,
+        b.kind,
+        b.type,
+        ...Object.values(b.stats),
+        ...Object.keys(b.stats),
+        ...Object.entries(b.notes.more).flat(),
+      ]
         .join(" ")
         .toLowerCase()
         .includes(term),

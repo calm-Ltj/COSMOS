@@ -5,7 +5,7 @@ import {
   ChevronUp,
   ChevronDown,
   Crosshair,
-  Lightbulb,
+  PanelRightClose,
   Search,
   X,
   Orbit,
@@ -22,7 +22,8 @@ import {
   type Filter,
   type Body,
 } from "./catalog";
-import type { Sim } from "./sim";
+import { Parameters, ScienceReading, GravityScale } from "./ScienceReading";
+import { fixedView, type Sim } from "./sim";
 type Shared = { choose: (id: string) => void };
 export function Catalog({
   filter: k,
@@ -152,9 +153,10 @@ const questions: Record<string, string> = {
   proxima: "暗淡的比邻星也会爆发耀斑吗？",
   mercury: "水星表面留下了哪些撞击痕迹？",
   venus: "为什么看不到金星的地表？",
-  earth: "地球的磁场从哪里来？",
+  earth: "昼与夜的边界在哪里？",
+  jupiter: "木星的条纹为什么朝不同方向运动？",
   moon: "月球上的暗色区域是海洋吗？",
-  mars: "火星上曾经有水流过吗？",
+  mars: "河谷和湖床留下了什么证据？",
   saturn: "土星环是一个整体吗？",
   uranus: "天王星为什么呈蓝绿色？",
   neptune: "海王星的云层之下有什么？",
@@ -250,30 +252,12 @@ export function Detail({
   const comparesLight = ["moon", "mars", "mercury", "saturn"].includes(b.id);
   const info = (
     <>
-      {jupiter && <p>{b.intro}</p>}
-      <dl>
-        {Object.entries(b.stats).map(([k, v]) => (
-          <div key={k}>
-            <dt>{k}</dt>
-            <dd>{v}</dd>
-          </div>
-        ))}
-      </dl>
       <Spectrum b={b} />
-      {jupiter && (
-        <>
-          <h3>
-            <Orbit />
-            结构与特征
-          </h3>
-          <p>{b.feature}</p>
-        </>
-      )}
-      <h3>
-        <Lightbulb />
-        你知道吗？
-      </h3>
-      <p>{b.fact}</p>
+      <ScienceReading b={b} />
+      <details className="question">
+        <summary>关于{b.name}，还有哪些观察线索？</summary>
+        <p>{b.fact}</p>
+      </details>
       <h3>
         <BookOpen />
         相关天体
@@ -291,23 +275,15 @@ export function Detail({
         查看{b.name}互动图解 ↗
       </a>
       <p className="note">
-        {b.kind === "星系" || (b.kind === "恒星" && b.id !== "sun")
-          ? "艺术重建"
-          : ["crab", "orion"].includes(b.id)
-            ? "观测影像 · 纵深示意"
-            : "三维示意"}{" "}
+        {b.id === "blackhole"
+          ? "简化光线追踪 · 吸积盘示意"
+          : b.kind === "星系" || (b.kind === "恒星" && b.id !== "sun")
+            ? "艺术重建"
+            : ["crab", "orion"].includes(b.id)
+              ? "观测影像 · 气体运动与纵深为加速示意"
+              : "三维示意"}{" "}
         · 空间尺度和运动速度经过调整。
       </p>
-      {b.kind === "星系" && (
-        <a
-          className="source"
-          href="https://science.nasa.gov/universe/galaxies/"
-          target="_blank"
-          rel="noreferrer"
-        >
-          NASA · 星系资料 ↗
-        </a>
-      )}
       {["crab", "orion"].includes(b.id) && (
         <a
           className="source"
@@ -342,13 +318,14 @@ export function Detail({
           {drawer === "full" ? <ChevronDown /> : <ChevronUp />}
         </button>
         <button
-          className="sheetSize"
+          className="sheetSize fold"
+          title="收起资料"
           aria-label={drawer === "peek" ? "显示资料" : "收起资料"}
           onClick={() => setDrawer(drawer === "peek" ? "half" : "peek")}
         >
-          {drawer === "peek" ? <ChevronUp /> : <ChevronDown />}
+          <PanelRightClose size={17} />
         </button>
-        <span className="family">{solar ? "太阳系" : b.kind}</span>
+        <span className="family">{solar ? "太阳系" : b.kind}　/　档案</span>
         <button onClick={() => cycle(-1)} aria-label="上一个天体">
           <ChevronLeft size={17} />
         </button>
@@ -369,6 +346,24 @@ export function Detail({
           {b.type}
         </div>
       </div>
+      {!sim.storm && (
+        <section className="briefing">
+          <p>{b.intro}</p>
+          <h3>{questions[b.id]}</h3>
+          <p>{b.feature}</p>
+          <div className="measureTitle">
+            关键参数<span>DATA</span>
+          </div>
+          <Parameters values={b.stats} />
+          <details className="extended">
+            <summary>
+              更多参数 <span>+ {Object.keys(b.notes.more).length}</span>
+            </summary>
+            <Parameters values={b.notes.more} />
+            <GravityScale b={b} />
+          </details>
+        </section>
+      )}
       {jupiter ? (
         <section className="weather">
           {sim.storm ? (
@@ -386,9 +381,7 @@ export function Detail({
                 </button>
               ))}
             </div>
-          ) : (
-            <h3>木星的条纹会一起转吗？</h3>
-          )}
+          ) : null}
           <p aria-live="polite">
             {sim.storm
               ? sim.jets
@@ -473,15 +466,19 @@ export function Detail({
               NASA、ESA、A. Simon 与 M. H. Wong ↗
             </a>
           </details>
-          <details>
-            <summary>天体资料</summary>
-            {info}
-          </details>
+          {sim.storm ? (
+            <details>
+              <summary>天体资料</summary>
+              <Parameters values={{ ...b.stats, ...b.notes.more }} />
+              {info}
+            </details>
+          ) : (
+            info
+          )}
         </section>
       ) : (
         <section className="facts">
-          <p>{b.intro}</p>
-          {observation && (
+          {observation && !(sim.fullLight && comparesLight) && (
             <div className="comparison-view">
               <h3>
                 <SlidersHorizontal />
@@ -521,10 +518,6 @@ export function Detail({
               {sim.preset === 1 ? "侧看星盘" : "俯瞰星盘"}
             </button>
           )}
-          <details className="question">
-            <summary>{questions[b.id]}</summary>
-            <p>{b.feature}</p>
-          </details>
           {info}
         </section>
       )}
@@ -533,10 +526,14 @@ export function Detail({
           <ArrowLeft />
           {sim.storm ? "返回木星" : solar ? "返回太阳系" : "返回星系"}
         </button>
-        <button onClick={() => (sim.storm ? observeStorm(true) : choose(b.id))}>
-          <Crosshair />
-          重新聚焦
-        </button>
+        {!fixedView(b.id) && (
+          <button
+            onClick={() => (sim.storm ? observeStorm(true) : changeView(0))}
+          >
+            <Crosshair />
+            重新聚焦
+          </button>
+        )}
       </div>
     </>
   );
@@ -589,11 +586,11 @@ function Guide() {
     <>
       <h3>操作指南</h3>
       <p>
-        拖动或使用方向键改变视角，滚轮、双指捏合或 + / −
-        键缩放。点击带光环的星体查看资料，双击快速聚焦。
+        点击天体打开资料，拖动或使用方向键转动观察，滚轮或 + / −
+        键缩放。资料栏左上角可收起资料。星云与黑洞保持固定视角，可以播放、变速或暂停。
       </p>
       <p>
-        点击右下角的罗盘可以切换经典、俯视和侧视镜头。在导览中用左右方向键切换章节。
+        行星和月球默认使用动态日照，点击亮面比例可调整光向。「全貌观察」会用柔光照亮背面，方便比较地貌。总览右下角的「视角」可切换取景，导览中用左右方向键切换章节。
       </p>
       <div className="guideKeys">
         {[
@@ -626,7 +623,7 @@ export function About() {
       <Guide />
       <h3>怎样读这幅星图</h3>
       <p>
-        星盘缓慢转动，恒星绕银心的角速度随半径变化。进入近景后，球面纹理的变化表现天体自转。三种运动分别计算，倍速只改变演示速度。
+        星盘和恒星绕银心的运动、行星自转和日照变化采用不同的演示时标。默认光源从便于辨识细节的角度开始移动。「跟随太阳」按模型中的日心位置照明。亮面比例采用远距离观察的近似值。
       </p>
       <p>
         星系为艺术重建。星云采用观测影像，行星表面结合实测资料和艺术贴图，光照及黑洞引力透镜为实时模拟。为便于点选，恒星分散标记在星盘上。相对位置、轨道、大小和观测距离均为示意，不能用于定位或测量。太阳系仅展示部分天体。标签和轨道辅助线在总览中显示。

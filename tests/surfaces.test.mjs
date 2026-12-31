@@ -30,8 +30,18 @@ test("八组观测对照改变三维画面，可用键盘原位还原", async (t
   await page
     .getByRole("button", { name: "宇宙之旅", exact: true })
     .waitFor({ timeout: 60000 });
-  const frame = async () =>
-    sharp(
+  // React and the on-demand WebGL canvas commit separately. Capture the
+  // shaded frame after the browser has presented the changed controls.
+  const frame = async () => {
+    await page.evaluate(
+      () =>
+        new Promise((resolve) =>
+          requestAnimationFrame(() =>
+            requestAnimationFrame(() => resolve(true)),
+          ),
+        ),
+    );
+    return sharp(
       await page.screenshot({
         clip: { x: 60, y: 112, width: 270, height: 245 },
       }),
@@ -39,6 +49,7 @@ test("八组观测对照改变三维画面，可用键盘原位还原", async (t
       .removeAlpha()
       .raw()
       .toBuffer();
+  };
   const difference = (a, b) =>
     a.reduce((sum, x, i) => sum + Math.abs(x - b[i]), 0) / a.length;
   for (const name of [

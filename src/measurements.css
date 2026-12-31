@@ -1,0 +1,52 @@
+.gravity {
+  margin: 16px 0 24px;
+  color: #c8d8e7;
+  font-size: 14px;
+  width: 100%;
+}
+.gravity figcaption {
+  display: flex;
+  justify-content: space-between;
+  color: #f5f8fb;
+  font-weight: 500;
+}
+.gravity figcaption span {
+  font-weight: 400;
+  color: var(--muted);
+}
+.gravity ol {
+  padding: 0;
+  margin: 12px 0;
+  list-style: none;
+}
+.gravity li {
+  display: grid;
+  grid-template-columns: 3.4em 1fr 3em;
+  align-items: center;
+  gap: 12px;
+  line-height: 1.9;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.gravity li > span {
+  background: #aac7e310;
+}
+.gravity i {
+  display: block;
+  height: 6px;
+  background: #6685a4;
+}
+.gravity [aria-current] {
+  color: #ffdc9e;
+  font-weight: 600;
+}
+.gravity [aria-current] i {
+  background: #f6c77f;
+}
+.gravity p,
+.detail .briefing .gravity p {
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.8;
+}
