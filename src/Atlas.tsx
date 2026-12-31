@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { Search, ArrowUpRight, Lightbulb } from "lucide-react";
 import "@fontsource-variable/outfit/index.css";
 import { catalog, searchCatalog } from "./catalog";
+import { Parameters, ScienceReading, GravityScale } from "./ScienceReading";
 import { Observation } from "./Observation";
 import "./atlas.css";
 
@@ -91,14 +92,9 @@ function Atlas() {
 
           <p>{b.intro}</p>
           <p>{b.feature}</p>
-          <dl>
-            {Object.entries(b.stats).map(([key, value]) => (
-              <div key={key}>
-                <dt>{key}</dt>
-                <dd>{value}</dd>
-              </div>
-            ))}
-          </dl>
+          <Parameters values={{ ...b.stats, ...b.notes.more }} />
+          <GravityScale b={b} />
+          <ScienceReading b={b} />
           <p className="fact">
             <Lightbulb size={18} />
             {b.fact}

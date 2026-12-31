@@ -37,6 +37,9 @@ export const chapters = [
 ] as const;
 export const chapterSeconds = 7.6;
 export const tourLength = chapters.length * chapterSeconds;
+export function fixedView(id: string) {
+  return id === "orion" || id === "crab" || id === "blackhole";
+}
 export function special(id: string) {
   return byId[id]?.kind === "深空" || id === "belt" || id === "comet";
 }
@@ -58,6 +61,8 @@ export function initSim() {
     t: 0,
     focusStart: 0,
     study: false,
+    manualSpin: 0,
+    fullLight: false,
     sunAngle: 0 as number | null, // null follows the Sun in the orbit model
     storm: false,
     jets: false,

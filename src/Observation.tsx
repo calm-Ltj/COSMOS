@@ -229,16 +229,56 @@ export function Observation({ b }: { b: Body }) {
                 <circle cx="-103" r="56" fill="#ffd79a" />
               </g>
             ) : id === "blackhole" ? (
-              <g stroke="#ffb46a" fill="none">
-                <ellipse rx="150" ry="25" strokeWidth="14" />
-                <circle r="53" fill="black" stroke="#e37b3e" />
-                {on && (
+              <g transform="rotate(-9)" fill="none">
+                <defs>
+                  <linearGradient id="diskHeat">
+                    <stop stopColor="#ba5125" />
+                    <stop offset=".22" stopColor="#fff3c6" />
+                    <stop offset=".55" stopColor="#f6ab54" />
+                    <stop offset="1" stopColor="#9e3819" />
+                  </linearGradient>
+                </defs>
+                <circle r="104" fill="url(#glow)" opacity=".32" />
+                <circle
+                  r="51"
+                  fill="#020307"
+                  stroke="#f4cb97"
+                  strokeWidth="1.3"
+                />
+                {Array.from({ length: 44 }, (_, i) => {
+                  const r = 72 + i * 2,
+                    y = 8 + i * 0.42,
+                    h = 55 + i * 0.82;
+                  return (
+                    <g
+                      key={i}
+                      stroke="url(#diskHeat)"
+                      opacity={(1 - i / 55) * (0.72 + 0.24 * Math.cos(i * 2.2))}
+                    >
+                      <path
+                        strokeWidth="2"
+                        d={
+                          on
+                            ? `M${-r} 0 Q-76 -5 -62 -28 C-42 ${-h * 1.26} 42 ${-h * 1.26} 62 -28 Q76 -5 ${r} 0`
+                            : `M${-r} 0 A${r} ${y} 0 0 1 ${r} 0`
+                        }
+                      />
+                      {on && (
+                        <path d={`M-74 8 Q0 ${h * 1.55} 74 8`} opacity=".35" />
+                      )}
+                    </g>
+                  );
+                })}
+                {!on && <circle r="51" fill="#020307" stroke="#b66737" />}
+                {Array.from({ length: 44 }, (_, i) => (
                   <path
-                    d="M-125 -13C-50 -10 -91 -79 0 -79S50 -10 125 -13"
-                    strokeWidth="12"
+                    key={i}
+                    stroke="url(#diskHeat)"
+                    strokeWidth="2.2"
+                    opacity={0.73 + 0.23 * Math.sin(i * 2)}
+                    d={`M${-72 - i * 2} 0 A${72 + i * 2} ${8 + i * 0.42} 0 0 0 ${72 + i * 2} 0`}
                   />
-                )}
-                <path d="M-150 0A150 25 0 0 0 150 0" strokeWidth="14" />
+                ))}
               </g>
             ) : id === "neutron" || id === "pulsar" ? (
               <>

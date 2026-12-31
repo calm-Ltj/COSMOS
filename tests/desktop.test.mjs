@@ -23,6 +23,10 @@ test("桌面首屏、导览章节和互动图解往返", async (t) => {
   const button = (name) => page.getByRole("button", { name, exact: true });
   const click = (name) => button(name).click();
   await page.goto(server.resolvedUrls.local[0]);
+  await button("探索土星").waitFor();
+  await page.keyboard.press("ArrowRight");
+  await button("探索地球").waitFor();
+  await click("3D 星图");
   await page.locator(".loading").waitFor({ state: "hidden" });
   await click("暂停");
   await page.emulateMedia({ reducedMotion: "reduce" });

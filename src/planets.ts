@@ -22,12 +22,21 @@ export const surfaceVertex = `
 varying vec3 n,local,eye,localLight;
 varying vec2 coord;
 uniform vec3 sunDirection;
+#ifdef TERRAIN
+uniform sampler2D relief;
+uniform float reliefScale;
+#endif
 void main(){
  local=position;
+ #ifdef TERRAIN
+   // Displace the silhouette using the same DEM as the horizon test.
+   float h=textureLod(relief,vec2(fract(uv.x),uv.y),1.).r;
+   local*=1.+(h-.5)*reliefScale*.55*smoothstep(.0,.04,length(position.xz));
+ #endif
  n=normalMatrix*normal;
  coord=uv;
  localLight=normalize(transpose(normalMatrix)*sunDirection);
- vec4 view=modelViewMatrix*vec4(position,1.);
+ vec4 view=modelViewMatrix*vec4(local,1.);
  eye=-view.xyz;
  gl_Position=projectionMatrix*view;
 }`;
@@ -60,12 +69,13 @@ float ringLight(vec3 point,vec3 sun){
 
 export const ringFragment = `
 varying vec3 local,localLight;
+uniform float fillLight;
 ${ringProfile}
 ${ringShadow}
 void main(){
  float r=length(local.xy);
  vec4 band=ice(r);
- float light=ringLight(local,localLight);
+ float light=mix(ringLight(local,localLight),1.,fillLight);
  float a=band.a;
  vec3 albedo=band.rgb*vec3(1.31,1.30,1.23)+vec3(.10,.105,.109);
  albedo*=mix(.90,1.,smoothstep(1.47,1.75,r));
@@ -78,6 +88,7 @@ void main(){
 // lines when a narrow Uranian ring falls between two pixel centres.
 export const narrowRings = `
 varying vec3 local,localLight;
+uniform float fillLight;
 float lineAt(float r,float center,float feather){
  float u=abs(r-center)/feather;
  return 1.-smoothstep(.06,1.,u);
@@ -89,7 +100,7 @@ void main(){
         +.25*lineAt(r,1.74,w+.003)+.45*lineAt(r,1.80,w+.003)
         +.23*lineAt(r,1.86,w+.003)+.82*lineAt(r,2.,w+.005);
  float t=max(0.,-dot(local,localLight));
- float light=smoothstep(.97,1.016,length(local+t*localLight));
+ float light=mix(smoothstep(.97,1.016,length(local+t*localLight)),1.,fillLight);
  gl_FragColor=vec4(vec3(.32,.42,.44),a*(.08+.52*light)*min(1.,.018/w));
  #include <colorspace_fragment>
 }`;
@@ -99,7 +110,7 @@ varying vec3 n,local,eye,localLight;
 varying vec2 coord;
 uniform vec3 sunDirection;
 uniform sampler2D base,cloud,relief;
-uniform float time,study;
+uniform float time,study,fillLight;
 const float pi=3.14159265;
 const float tau=2.*pi;
 `;
@@ -141,25 +152,28 @@ void main(){
  // Short horizon test along the surface towards the light. A raised
  // rim can cast a shadow on a lower crater floor at grazing angles.
  float horizon=0.;
- for(int i=1;i<=5;i++){
+ for(int i=1;i<=7;i++){
    float d=stepU*float(i*i);
    vec2 uv=coord+sun*vec2(1./cosLat,2.)*d;
    float elevation=textureLod(relief,vec2(fract(uv.x),uv.y),log2(stepU/texel)+.34*float(i-1)).r;
    horizon=max(horizon,(elevation-h)*reliefScale/(tau*d)-.5*tau*d);
  }
- float day=smoothstep(-.032,.045,mu);
+ float day=mix(smoothstep(-.032,.045,mu),1.,fillLight);
  float shadow=mix(.24,1.,smoothstep(-.16,.08,mu-horizon));
  float light=(pow(max(lit,0.),.71)*shadow+.035*max(mu,0.))*day;
  vec3 f=texture2D(base,coord).rgb;
  vec3 detail=f-textureLod(base,coord,3.).rgb;
  f=clamp(f+detail*.49,0.,1.);
  float edge=1.-clamp(dot(normalize(n),normalize(eye)),0.,1.);
+ // Diffuse inspection lighting retains relief without a dark hemisphere.
+ float cavity=clamp(4.*h-heightAt(coord+du)-heightAt(coord-du)-heightAt(coord+dv)-heightAt(coord-dv),-.25,.25);
+ light=mix(light,.90-.24*edge*edge+.55*cavity-.13*min(length(slope),1.),fillLight);
  vec3 c;
  if(mars){
    float polar=smoothstep(.58,.94,f.b);
    vec3 rust=mix(f,vec3(dot(f,vec3(.48,.42,.10))),.19);
    vec3 albedo=mix(rust*vec3(1.07,1.06,1.),f,polar);
-   c=pow(albedo,vec3(2.12))*(vec3(.016,.023,.034)+1.17*light);
+   c=pow(albedo,vec3(2.12))*(vec3(.046,.052,.062)+1.17*light);
    float haze=texture2D(cloud,p.xy*.34+.5+p.z*.1+sin(.08*time)*.017).r;
    c+=vec3(.69,.39,.23)*day*(.021+.09*pow(haze,4.)+.26*pow(edge,3.));
    c+=vec3(.51,.64,.82)*day*pow(edge,12.)*.38;
@@ -169,7 +183,7 @@ void main(){
    vec3 albedo=moon ? mix(f,vec3(dust),.45)*vec3(.91,.92,.94)
                     : mix(vec3(.96,.92,.90),vec3(1.06,1.04,1.02),dust)*dust;
    float scatter=(1.+.20*edge)*(moon?1.06:1.30);
-   c=pow(albedo,vec3(2.25))*(vec3(.009,.013,.022)+light*scatter);
+   c=pow(albedo,vec3(2.25))*(vec3(.043,.047,.056)+light*scatter);
  }
  gl_FragColor=vec4(c,1.);
  #include <colorspace_fragment>
@@ -203,8 +217,11 @@ void main(){
  float streak=noiseAt(trail*vec2(2.7,4.8)+.06*mist);
  float curls=(mist*.72+streak*.4)*pole;
  vec2 uv=coord;
+ // Each latitude advects at its own rate. The oscillation bounds long-term shear.
+ float jets=sin(lat*(saturn ? 31. : 13.)+.45*roll);
+ uv.x=fract(uv.x+pole*(venus?.009:.004)*jets*sin(.46*time));
  uv.y+=pole*(venus?.038:.003)*(roll+.30*curls);
- vec3 f=texture2D(base,uv).rgb;
+ vec3 f=textureGrad(base,uv,dFdx(coord),dFdy(coord)).rgb;
  vec3 rim;
  if(venus){
    float hood=smoothstep(.76,1.46,abs(lat));
@@ -252,16 +269,16 @@ void main(){
    f=mix(blue,vec3(.535,.732,.819)+.42*(blue-vec3(.266,.475,.791)),study);
    rim=vec3(.315,.65,1.);
  }
- float day=smoothstep(-.085,.14,mu);
- float light=day*(.081+1.01*pow(max(0.,mu),.66));
- vec3 c=pow(clamp(f,.0,1.),vec3(2.2))*(vec3(.007,.013,.024)+light);
+ float day=mix(smoothstep(-.085,.14,mu),1.,fillLight);
+ float light=mix(day*(.081+1.01*pow(max(0.,mu),.66)),.98-.31*edge*edge,fillLight);
+ vec3 c=pow(clamp(f,.0,1.),vec3(2.2))*(vec3(.032,.039,.054)+light);
  c+=rim*pow(edge,3.6)*(.012+.31*day);
  c+=rim*pow(edge,12.)*day*(.18+.65*pow(max(0.,dot(-V,sunDirection)),4.));
  if(saturn){
    float t=-p.y*sign(localLight.y)/max(.0001,abs(localLight.y));
    float r=length(p.xz+t*localLight.xz);
    vec4 band=ice(r);
-   if(t>0.)c*=1.-.86*band.a;
+   if(t>0.)c*=1.-.86*band.a*(1.-fillLight);
  }
  gl_FragColor=vec4(c,1.);
  #include <colorspace_fragment>

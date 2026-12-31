@@ -36,7 +36,7 @@ float advance(inout vec2 u,float angle){
 vec4 disk(vec3 p,vec3 rayDir){
  float r=length(p);
  float omega=1./(r*sqrt(r));
- float a=atan(p.z,p.x)+time*omega*.42-1.36*log(r);
+ float a=atan(p.z,p.x)+time*omega*.72-1.36*log(r);
  vec2 uv=vec2(cos(a),sin(a));
  // Sample closed rings, keeping the polar seam invisible.
  float swirl=texture2D(gas, .5+uv*.32).r;
@@ -47,12 +47,16 @@ vec4 disk(vec3 p,vec3 rayDir){
  // stable even while the camera moves towards the photon sphere.
  float grooves=.084*sin(92.*r+1.8*n+5.*swirl)*(1.-smoothstep(.8,3.1,92.*fwidth(r)));
  float fine=texture2D(gas,.5+uv*.38+vec2(.024*sin(43.*r),.023*swirl)).r;
- float density=max(.035,n*.46+band*.31+grooves*1.38+fine*.34);
+ // Advect coherent hot knots with the disk, shearing faster near the inner edge.
+ float wake=sin(3.*a+12.*log(r)+1.8*swirl);
+ float stream=texture2D(gas,vec2(.5+.39*uv.y,.5+.42*sin(8.*r+.16*wake+.4*uv.x))).r;
+ float knot=pow(.5+.5*cos(5.*a+7.*log(r)+1.45*stream),5.);
+ float density=max(.035,n*.38+band*.25+grooves*1.22+fine*.27+stream*.18+.13*wake+.36*knot);
  float doppler=dot(normalize(cross(axis,p)),-rayDir);
  float hot=exp(-1.08*max(0.,r-.84));
  float core=smoothstep(.87,1.17,r+.085*n);
  float mask=core*(1.-smoothstep(1.72,3.76,r-.5*n));
- float energy=(.12+density*density*2.47)*hot*(1.32+doppler*.95);
+ float energy=(.12+density*density*2.22)*hot*pow(1.-.32*doppler,-2.25);
  vec3 col=mix(vec3(.93,.18,.036),vec3(1.,.61,.19),min(1.,energy*1.18));
  col=mix(col,vec3(1.,.94,.74),smoothstep(.74,2.3,energy));
  col=mix(col,vec3(.76,.88,1.),smoothstep(1.55,3.4,energy)*max(0.,doppler));
@@ -91,6 +95,17 @@ void main(){
  // Very narrow, higher-order images near the apparent photon ring.
  float glow=.046*exp(-d*3.45)+.18*exp(-d*27.)+.94*exp(-d*161.);
  col+=transmit*vec3(1.,.57,.22)*glow;
+ // In the weak-field exterior, bend a background field towards the limb.
+ if(b>bCrit){
+   vec3 bg=normalize(-k*cos(2.*rs/b)-e*sin(2.*rs/b));
+   vec2 star=bg.xy*88.;
+   vec2 cell=floor(star);
+   float seed=fract(sin(dot(cell,vec2(127.1,311.7)))*43758.5453);
+   float halo=length(fract(star)-.5);
+   float pin=exp(-halo*halo*190.)*smoothstep(.96,1.,seed);
+   col+=transmit*vec3(.63,.8,1.)*pin*(1.-smoothstep(2.2,4.,b));
+   glow+=pin*.36;
+ }
  float shadow=1.-smoothstep(bCrit-.012,bCrit+.012,b);
  float alpha=1.-transmit*(1.-max(shadow,min(.8,glow*2.)));
  if(alpha<.0001) discard;

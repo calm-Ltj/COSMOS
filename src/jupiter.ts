@@ -63,7 +63,7 @@ varying vec3 n,eye;
 varying vec2 coord;
 uniform sampler2D base;
 uniform vec3 sunDirection;
-uniform float time;
+uniform float time,fillLight;
 const vec2 center = vec2(${stormU}, ${stormV});
 void main(){
  vec3 N=normalize(n),V=normalize(eye);
@@ -82,7 +82,7 @@ void main(){
  vec3 wisps=textureGrad(base,upper,dFdx(coord),dFdy(coord)).rgb-textureLod(base,upper,3.).rgb;
  f=clamp(f+wisps*detailWeight*.52,0.,1.);
  if(radius<1.24){
-   float angle=-time*.19;
+   float angle=-time*.19*(1.28-.34*smoothstep(.22,1.,radius));
    vec2 p=mat2(cos(angle),sin(angle),-sin(angle),cos(angle))*storm;
    vec2 uv=center+p*span;
    vec3 spot=texture2D(base,uv).rgb;
@@ -96,9 +96,9 @@ void main(){
  float mu = dot(N, sunDirection);
  float rim = 1. - clamp(dot(N,V),0.,1.);
  vec3 linear = pow(f,vec3(2.2));
- float light = pow(max(mu,0.),.72);
- vec3 c = linear * (vec3(.012,.019,.036) + light*1.26);
- c += vec3(.22,.28,.38) * pow(rim,4.) * smoothstep(-.24,.65,mu);
+ float light = mix(pow(max(mu,0.),.72),.86-.28*rim*rim,fillLight);
+ vec3 c = linear * (vec3(.035,.043,.062) + light*1.26);
+ c += vec3(.22,.28,.38) * pow(rim,4.) * mix(smoothstep(-.24,.65,mu),.7,fillLight);
  gl_FragColor=vec4(c,1.);
  #include <colorspace_fragment>
 }`;
